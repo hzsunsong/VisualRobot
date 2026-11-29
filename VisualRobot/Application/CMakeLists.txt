@@ -50,8 +50,10 @@ qt_add_qml_module(${APP_NAME}
     URI Application
     DEPENDENCIES
         TARGET QuickKit
+        TARGET QuickTheme
     QML_FILES
         Main.qml
+        ThemeSwitcher.qml
         SOURCES application.h application.cpp
 )
 

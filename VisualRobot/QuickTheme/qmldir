@@ -1,0 +1,6 @@
+module QuickTheme
+plugin QuickTheme
+singleton QuickTheme 1.0 QuickTheme.qml
+ThemeBase 1.0 ThemeBase.qml
+LightStyle 1.0 LightStyle.qml
+DarkStyle 1.0 DarkStyle.qml

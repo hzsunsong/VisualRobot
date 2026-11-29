@@ -41,6 +41,7 @@ endif()
 add_subdirectory(Pluma-1.1)
 add_subdirectory(cxx)
 add_subdirectory(Qtx)
+add_subdirectory(QuickTheme)
 add_subdirectory(QuickKit)
 
 add_subdirectory(Device)

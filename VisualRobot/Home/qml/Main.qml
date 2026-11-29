@@ -5,6 +5,7 @@
 
 import QtQuick
 import QtQuick.Controls
+import QuickTheme 1.0
 
 Item {
     id: root
@@ -45,9 +46,27 @@ Item {
         ]
 
         delegate: ItemDelegate {
+            id: robotDelegate
             width: robotListView.width
             text: modelData.name
             highlighted: ListView.isCurrentItem
+            palette.windowText: robotDelegate.highlighted
+                    ? QuickTheme.styleToken("itemDelegate.selectedForeground",
+                                            "palette.selectionForeground",
+                                            "#1F3F7A")
+                    : QuickTheme.styleToken("itemDelegate.foreground",
+                                            "palette.surfaceForeground",
+                                            "#242424")
+
+            background: Rectangle {
+                color: robotDelegate.highlighted
+                        ? QuickTheme.styleToken("itemDelegate.selectedBackground",
+                                                "palette.selectionBackground",
+                                                "#D9E7FF")
+                        : QuickTheme.styleToken("itemDelegate.background",
+                                                "palette.surface",
+                                                "#FFFFFF")
+            }
 
             /** @brief Attempts to open the selected device, then updates selection and emits robotClicked even on failure. */
             onClicked: {

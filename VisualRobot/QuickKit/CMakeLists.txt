@@ -12,12 +12,28 @@ set(QT_QML_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/${PLUGINS_DIR}")
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core Quick)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Quick)
 
+# @brief Opt in to the Qt 6 QML module resource prefix behavior.
+qt_policy(SET QTP0001 NEW)
+
+# @brief Treat QML module dependencies declared with TARGET as CMake targets.
+qt_policy(SET QTP0005 NEW)
+
+# @brief Register QuickKitDef.qml as the singleton definition entry of the QML module.
+set_source_files_properties(QuickKitDef.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
 qt_add_library(${PROJECT_NAME} SHARED)
 qt_add_qml_module(${PROJECT_NAME}
     URI ${PROJECT_NAME}
     VERSION 1.0
-    QML_FILES MyItemControls.qml
-    SOURCES myitem.cpp myitem.h
+    DEPENDENCIES
+        TARGET QuickTheme
+    RESOURCES
+        res.qrc
+    QML_FILES
+        QuickKitDef.qml
+        MyItemControls.qml
+    SOURCES
+        myitem.cpp myitem.h
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES

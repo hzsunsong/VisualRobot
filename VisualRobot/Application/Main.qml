@@ -7,6 +7,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QuickKit 1.0
+import QuickTheme 1.0
 
 ApplicationWindow {
     id: window
@@ -16,6 +17,9 @@ ApplicationWindow {
     minimumHeight: 250
     visible: true
     title: qsTr("Visual Robot")
+    color: QuickTheme.styleToken("applicationWindow.background",
+                                 "palette.windowBackground",
+                                 "#FAFAFA")
 
     ColumnLayout {
         anchors.fill: parent
@@ -23,10 +27,19 @@ ApplicationWindow {
         TabBar {
             Layout.fillWidth: true
 
+            background: Rectangle {
+                color: QuickTheme.styleToken("tabBar.background",
+                                             "palette.surface",
+                                             "#FFFFFF")
+            }
+
             TabButton {
                 text: qsTr("Home")
                 icon.source: null !== $app ? $app.icon("HomePlugin") : ""
                 icon.color: "transparent"
+                palette.windowText: QuickTheme.styleToken("tabButton.foreground",
+                                                          "palette.surfaceForeground",
+                                                          "#242424")
 
                 onClicked: {
                     stackLayout.currentIndex = 0
@@ -37,6 +50,9 @@ ApplicationWindow {
                 text: qsTr("Remote Control")
                 icon.source: null !== $app ? $app.icon("RemoteControlPlugin") : ""
                 icon.color: "transparent"
+                palette.windowText: QuickTheme.styleToken("tabButton.foreground",
+                                                          "palette.surfaceForeground",
+                                                          "#242424")
 
                 onClicked: {
                     stackLayout.currentIndex = 1
@@ -69,6 +85,11 @@ ApplicationWindow {
         MyItemControls {
             Layout.fillWidth: true
             Layout.preferredHeight: 60
+        }
+
+        ThemeSwitcher {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 48
         }
     }
 }

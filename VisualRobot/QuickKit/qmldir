@@ -1,2 +1,4 @@
-module MyItem
+module QuickKit
 plugin QuickKit
+singleton QuickKitDef 1.0 QuickKitDef.qml
+MyItemControls 1.0 MyItemControls.qml
