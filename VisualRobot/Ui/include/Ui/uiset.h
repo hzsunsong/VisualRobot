@@ -49,19 +49,7 @@ namespace Ui
          * @return Names of accepted interface instances, including those without a component.
          * @note Initialization results and component readiness are not checked; duplicate names overwrite cache entries.
          */
-        QStringList loadPlugin(const QQmlEngine *qmlEngine);
-        /**
-         * @brief Looks up the cached icon URL.
-         * @param[in] pluginName Plugin registration key.
-         * @return Cached URL, or an empty string when not found.
-         */
-        QString icon(const QString &pluginName) const;
-        /**
-         * @brief Looks up a cached page component.
-         * @param[in] pluginName Plugin registration key.
-         * @return Borrowed component, or nullptr when not found; invalidated by cleanup or reloading.
-         */
-        QQmlComponent *qmlComponent(const QString &pluginName) const;
+        QMap<QString, IApplicationPlugin *> loadPlugin(const QQmlEngine *qmlEngine);
     private:
         /**
          * @brief Delegates final resource release to cleanupPlugin().
@@ -81,11 +69,6 @@ namespace Ui
          * @brief Tracks Qt-managed plugin instances without owning their pointers.
          */
         QMap<QString, IApplicationPlugin *> m_applicationPlugins;
-        QMap<QString, QString> m_icons;
-        /**
-         * @brief Owns the cached components returned by plugin factories.
-         */
-        QMap<QString, QQmlComponent *> m_qmlComponents;
     };
 }
 

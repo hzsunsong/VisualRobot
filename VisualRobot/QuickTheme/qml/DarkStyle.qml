@@ -1,18 +1,21 @@
 /**
  * @file DarkStyle.qml
- * @brief 内置深色主题的语义 token 集合。
+ * @brief Semantic token set for the built-in dark theme.
  */
 
 import QtQuick
 
 QtObject {
-    /** @brief 语义 token 从这里的基础值派生。 */
+    id: root
+
+    /** @brief Base values from which semantic tokens are derived. */
     readonly property QtObject base: ThemeBase {}
 
+    /** @brief Theme name used for registration and selection. */
     property string name: "dark"
 
     /**
-     * @brief 语义颜色集合，控件默认引用这里的值。
+     * @brief Semantic color set referenced by controls by default.
      */
     property QtObject palette: QtObject {
         property color windowBackground: base.color.neutral950
@@ -45,7 +48,7 @@ QtObject {
     }
 
     /**
-     * @brief 字体分层集合，使用语义名称代替具体控件中的字号硬编码。
+     * @brief Font roles that replace hard-coded font sizes in controls.
      */
     property QtObject font: QtObject {
         property string family: base.font.family
@@ -68,7 +71,7 @@ QtObject {
     }
 
     /**
-     * @brief 尺寸分层集合，统一控件布局相关的数值。
+     * @brief Metric roles that centralize control layout values.
      */
     property QtObject metric: QtObject {
         property real spacing: base.spacing.sm
@@ -82,7 +85,7 @@ QtObject {
     }
 
     /**
-     * @brief 视觉效果分层集合，统一阴影、透明度和动画时长。
+     * @brief Effect roles that centralize shadow, opacity, and animation values.
      */
     property QtObject effect: QtObject {
         property color shadowColor: base.color.shadowDark
@@ -95,7 +98,35 @@ QtObject {
     }
 
     /**
-     * @brief 组件级覆盖项，未覆盖的样式项由语义 token 提供。
+     * @brief Component-level overrides; uncovered styles come from semantic tokens.
      */
-    property var componentOverrides: ({})
+    property var componentOverrides: ({
+        verticalTabView: {
+            background: "#0C131D",
+            border: "#263646",
+            separator: "#1F94A4B8"
+        },
+
+        verticalTabBar: {
+            font: {
+                pointSize: 11
+            },
+
+            normal: {
+                text: "#65778A",
+                background: "transparent"
+            },
+
+            hovered: {
+                text: "#E7EDF4",
+                background: "#09FFFFFF"
+            },
+
+            selected: {
+                text: "#2F5F8F",
+                background: "#1F2F5F8F",
+                indicator: "#2F5F8F"
+            }
+        }
+    })
 }

@@ -11,20 +11,6 @@ import QuickTheme 1.0
 Item {
     id: root
 
-    /** @brief Theme-aware colors used by the direction buttons and status text. */
-    readonly property color buttonBackground: QuickTheme.styleToken("button.background",
-                                                                   "palette.controlBackground",
-                                                                   "#FFFFFF")
-    readonly property color buttonForeground: QuickTheme.styleToken("button.foreground",
-                                                                   "palette.controlForeground",
-                                                                   "#242424")
-    readonly property color textForeground: QuickTheme.styleToken("text.foreground",
-                                                                 "palette.surfaceForeground",
-                                                                 "#242424")
-
-    /**
-     * @brief Displays the last clicked direction locally; these controls do not invoke the device API.
-     */
     ColumnLayout {
         anchors.centerIn: parent
 
@@ -36,8 +22,10 @@ Item {
             Button {
                 text: qsTr("Forward")
 
-                palette.button: root.buttonBackground
-                palette.buttonText: root.buttonForeground
+                palette {
+                    button: __private.buttonBackground
+                    buttonText: __private.buttonForeground
+                }
 
                 onClicked: {
                     infoText.text = text
@@ -53,8 +41,10 @@ Item {
             Button {
                 text: qsTr("Turn Left")
 
-                palette.button: root.buttonBackground
-                palette.buttonText: root.buttonForeground
+                palette {
+                    button: __private.buttonBackground
+                    buttonText: __private.buttonForeground
+                }
 
                 onClicked: {
                     infoText.text = text
@@ -64,8 +54,10 @@ Item {
             Button {
                 text: qsTr("Stop")
 
-                palette.button: root.buttonBackground
-                palette.buttonText: root.buttonForeground
+                palette {
+                    button: __private.buttonBackground
+                    buttonText: __private.buttonForeground
+                }
 
                 onClicked: {
                     infoText.text = text
@@ -75,8 +67,10 @@ Item {
             Button {
                 text: qsTr("Turn Right")
 
-                palette.button: root.buttonBackground
-                palette.buttonText: root.buttonForeground
+                palette {
+                    button: __private.buttonBackground
+                    buttonText: __private.buttonForeground
+                }
 
                 onClicked: {
                     infoText.text = text
@@ -92,8 +86,10 @@ Item {
             Button {
                 text: qsTr("Backward")
 
-                palette.button: root.buttonBackground
-                palette.buttonText: root.buttonForeground
+                palette {
+                    button: __private.buttonBackground
+                    buttonText: __private.buttonForeground
+                }
 
                 onClicked: {
                     infoText.text = text
@@ -109,17 +105,37 @@ Item {
             Layout.alignment: Qt.AlignHCenter
 
             Text {
-                text: qsTr("Current operation:")
-                color: root.textForeground
-                horizontalAlignment: Text.AlignRight
                 Layout.alignment: Qt.AlignRight
+                text: qsTr("Current operation:")
+                color: __private.textForeground
+                horizontalAlignment: Text.AlignRight
             }
 
             Text {
                 id: infoText
+
                 text: qsTr("Null")
-                color: root.textForeground
+                color: __private.textForeground
             }
         }
+    }
+
+    QtObject {
+        id: __private
+
+        /** @brief Background color of direction buttons. */
+        readonly property color buttonBackground: QuickTheme.styleToken("button.background",
+                                                                        "palette.controlBackground",
+                                                                        "#FFFFFF")
+
+        /** @brief Foreground color of direction buttons. */
+        readonly property color buttonForeground: QuickTheme.styleToken("button.foreground",
+                                                                        "palette.controlForeground",
+                                                                        "#242424")
+
+        /** @brief Foreground color of status text. */
+        readonly property color textForeground: QuickTheme.styleToken("text.foreground",
+                                                                      "palette.surfaceForeground",
+                                                                      "#242424")
     }
 }

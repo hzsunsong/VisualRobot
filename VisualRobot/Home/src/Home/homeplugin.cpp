@@ -6,14 +6,21 @@
 #include "Ui/ui_def.h"
 #include "homeplugin.h"
 
-QString Home::HomePlugin::name() const
+namespace
 {
-    return QObject::tr("HomePlugin");
+    static constexpr auto PLUGIN_ID{"HomePlugin"};
 }
 
-QString Home::HomePlugin::icon() const
+QString Home::HomePlugin::id() const
 {
-    return "qrc:/Home/image/home.jpg";
+    return PLUGIN_ID;
+}
+
+Ui::UiDescriptor Home::HomePlugin::descriptor() const
+{
+    return Ui::UiDescriptor{QObject::tr("Home"),
+                            "qrc:/Home/image/home.jpg",
+                            ""};
 }
 
 int Home::HomePlugin::initial(const Ui::Context *context)

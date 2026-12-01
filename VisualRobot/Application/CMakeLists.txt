@@ -43,7 +43,7 @@ if (EXISTS "${CMAKE_CURRENT_LIST_DIR}/importedcontent/CMakeLists.txt")
 endif()
 
 qt_add_executable(${APP_NAME}
-    main.cpp
+    src/main.cpp
 )
 
 qt_add_qml_module(${APP_NAME}
@@ -52,9 +52,9 @@ qt_add_qml_module(${APP_NAME}
         TARGET QuickKit
         TARGET QuickTheme
     QML_FILES
-        Main.qml
-        ThemeSwitcher.qml
-        SOURCES application.h application.cpp
+        qml/Main.qml
+    SOURCES
+        src/application.h src/application.cpp
 )
 
 # Qt for iOS sets MACOSX_BUNDLE_GUI_IDENTIFIER automatically since Qt 6.1.

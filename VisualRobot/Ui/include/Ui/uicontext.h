@@ -34,17 +34,17 @@ namespace Ui
         }
 
         /**
-         * @brief Records a borrowed plugin pointer only if its name is not already registered.
-         * @param[in] name Registry key.
+         * @brief Records a borrowed plugin pointer only if its id is not already registered.
+         * @param[in] id Registry key.
          * @param[in] applicationPlugin Pointer stored without ownership or null validation.
          */
-        void registerPlugin(const QString &name, const IApplicationPlugin *applicationPlugin) override;
+        void registerPlugin(const QString &id, const IApplicationPlugin *applicationPlugin) override;
 
         /**
-         * @brief Removes the named entry if present without deleting its plugin.
-         * @param[in] name Registry key.
+         * @brief Removes the id entry if present without deleting its plugin.
+         * @param[in] id Registry key.
          */
-        void unregisterPlugin(const QString &name) override;
+        void unregisterPlugin(const QString &id) override;
     private:
         QQmlEngine *m_qmlEngine{nullptr};
         QMap<QString, IApplicationPlugin *> m_applicationPlugins;

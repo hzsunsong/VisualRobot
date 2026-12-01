@@ -6,6 +6,8 @@
 #ifndef APPLICATION_H
 #define APPLICATION_H
 #include <QObject>
+#include <QList>
+#include <QVariantMap>
 #include "cxx/cxx_def.h"
 #include "Device/device_def.h"
 
@@ -48,19 +50,7 @@ namespace Application
          */
         Q_INVOKABLE bool openDevice(const QString &devicePluginName, Device::DEVICE_ID deviceId);
 
-        /**
-         * @brief Looks up the icon for a UI plugin.
-         * @param[in] applicationPluginName Exact UI plugin registration key.
-         * @return Cached URL, or an empty string if the manager or plugin is unavailable.
-         */
-        Q_INVOKABLE QString icon(const QString &applicationPluginName) const;
-
-        /**
-         * @brief Looks up the page component for a UI plugin.
-         * @param[in] applicationPluginName Exact UI plugin registration key.
-         * @return Borrowed component, or nullptr if unavailable; owned by UiSet.
-         */
-        Q_INVOKABLE QQmlComponent *qmlComponent(const QString &applicationPluginName) const;
+        Q_INVOKABLE QList<QVariantMap> applicationPlugins() const;
     private:
         /**
          * @brief Registers context properties before loading device and UI plugins.
@@ -83,7 +73,6 @@ namespace Application
         std::unique_ptr<Device::DevicePluginSet> m_devicePluginSet;
         std::unique_ptr<Ui::UiSet> m_uiSet;
         cxx::string_list<> m_devicePluginNames;
-        QStringList m_uiPluginNames;
     };
 }
 

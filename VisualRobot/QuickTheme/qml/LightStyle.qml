@@ -1,18 +1,21 @@
 /**
  * @file LightStyle.qml
- * @brief 内置浅色主题的语义 token 集合。
+ * @brief Semantic token set for the built-in light theme.
  */
 
 import QtQuick
 
 QtObject {
-    /** @brief 语义 token 从这里的基础值派生。 */
+    id: root
+
+    /** @brief Base values from which semantic tokens are derived. */
     readonly property QtObject base: ThemeBase {}
 
+    /** @brief Theme name used for registration and selection. */
     property string name: "light"
 
     /**
-     * @brief 语义颜色集合，控件默认引用这里的值。
+     * @brief Semantic color set referenced by controls by default.
      */
     property QtObject palette: QtObject {
         property color windowBackground: base.color.neutral25
@@ -45,7 +48,7 @@ QtObject {
     }
 
     /**
-     * @brief 字体分层集合，使用语义名称代替具体控件中的字号硬编码。
+     * @brief Font roles that replace hard-coded font sizes in controls.
      */
     property QtObject font: QtObject {
         property string family: base.font.family
@@ -68,7 +71,7 @@ QtObject {
     }
 
     /**
-     * @brief 尺寸分层集合，统一控件布局相关的数值。
+     * @brief Metric roles that centralize control layout values.
      */
     property QtObject metric: QtObject {
         property real spacing: base.spacing.sm
@@ -82,7 +85,7 @@ QtObject {
     }
 
     /**
-     * @brief 视觉效果分层集合，统一阴影、透明度和动画时长。
+     * @brief Effect roles that centralize shadow, opacity, and animation values.
      */
     property QtObject effect: QtObject {
         property color shadowColor: base.color.shadowLight
@@ -95,7 +98,7 @@ QtObject {
     }
 
     /**
-     * @brief 组件级覆盖项，未覆盖的样式项由语义 token 提供。
+     * @brief Component-level overrides; uncovered styles come from semantic tokens.
      */
     property var componentOverrides: ({})
 }

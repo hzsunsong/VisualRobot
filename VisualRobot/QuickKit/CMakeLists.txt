@@ -19,7 +19,7 @@ qt_policy(SET QTP0001 NEW)
 qt_policy(SET QTP0005 NEW)
 
 # @brief Register QuickKitDef.qml as the singleton definition entry of the QML module.
-set_source_files_properties(QuickKitDef.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/QuickKitDef.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_library(${PROJECT_NAME} SHARED)
 qt_add_qml_module(${PROJECT_NAME}
@@ -30,10 +30,9 @@ qt_add_qml_module(${PROJECT_NAME}
     RESOURCES
         res.qrc
     QML_FILES
-        QuickKitDef.qml
-        MyItemControls.qml
-    SOURCES
-        myitem.cpp myitem.h
+        qml/QuickKitDef.qml
+        qml/VerticalTabBar.qml
+        qml/VerticalTabView.qml
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES

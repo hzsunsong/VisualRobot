@@ -23,18 +23,9 @@ namespace RemoteControl
          */
         DELETE_CLASS_DEFAULT_OPERATION(RemoteControlPlugin);
 
-        /**
-         * @brief Returns the translated registration key.
-         * @return QObject::tr("RemoteControlPlugin").
-         * @note Translations must preserve the key expected by application lookups.
-         */
-        virtual QString name() const override;
+        virtual QString id() const override;
 
-        /**
-         * @brief Returns the plugin icon resource URL.
-         * @return qrc:/RemoteControl/image/remotecontrol.svg.
-         */
-        virtual QString icon() const override;
+        virtual Ui::UiDescriptor descriptor() const override;
 
         /**
          * @brief Stores the borrowed context without validation.

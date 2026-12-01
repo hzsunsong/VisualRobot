@@ -7,6 +7,7 @@
 #define IAPPLICATIONPLUGIN_H
 #include <QString>
 #include "cxx/cxx_def.h"
+#include "uidescriptor.h"
 
 QT_BEGIN_NAMESPACE
 class QQmlComponent;
@@ -27,17 +28,9 @@ namespace Ui
          */
         DELETE_CLASS_DEFAULT_OPERATION_V(IApplicationPlugin);
 
-        /**
-         * @brief Supplies the key used to register and find the plugin.
-         * @return Plugin name; names should be unique and stable across translations.
-         */
-        virtual QString name() const = 0;
+        virtual QString id() const = 0;
 
-        /**
-         * @brief Supplies an icon URL usable by QML.
-         * @return Resource or file URL for the plugin icon.
-         */
-        virtual QString icon() const = 0;
+        virtual UiDescriptor descriptor() const = 0;
 
         /**
          * @brief Initializes the plugin with its shared context.

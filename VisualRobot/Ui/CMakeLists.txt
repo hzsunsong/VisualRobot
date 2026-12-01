@@ -24,6 +24,7 @@ add_library(${PROJECT_NAME} SHARED
   include/Ui/iapplicationplugin.h
   include/Ui/uiset.h src/Ui/uiset.cpp
   include/Ui/uicontext.h src/Ui/uicontext.cpp
+  include/Ui/uidescriptor.h
 )
 
 add_library(${PROJECT_NAME}::${PROJECT_NAME} ALIAS ${PROJECT_NAME})

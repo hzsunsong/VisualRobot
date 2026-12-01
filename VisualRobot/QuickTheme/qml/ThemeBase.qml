@@ -1,13 +1,15 @@
 /**
  * @file ThemeBase.qml
- * @brief 主题基础 token，提供语义主题引用的原始设计值。
+ * @brief Base design tokens from which semantic theme tokens are derived.
  */
 
 import QtQuick
 
 QtObject {
+    id: root
+
     /**
-     * @brief 原始颜色值，语义主题从这里选择并映射为具体用途。
+     * @brief Raw color values that semantic themes map to specific purposes.
      */
     property QtObject color: QtObject {
         property color transparent: "transparent"
@@ -65,11 +67,10 @@ QtObject {
     }
 
     /**
-     * @brief 字体基础值，由语义主题映射为 body、title 等用途。
+     * @brief Base font values mapped by semantic themes to roles such as body and title.
      */
     property QtObject font: QtObject {
-        property string family: ""
-
+        property string family: "Microsoft YaHei, Segoe UI, sans-serif"
         property real caption: 8.0
         property real body: 9.0
         property real subtitle: 10.5
@@ -79,7 +80,7 @@ QtObject {
     }
 
     /**
-     * @brief 间距刻度，语义主题按刻度派生 margin、padding、spacing 等 token。
+     * @brief Spacing scale from which semantic themes derive margin, padding, and spacing tokens.
      */
     property QtObject spacing: QtObject {
         property real xs: 4.0
@@ -90,7 +91,7 @@ QtObject {
     }
 
     /**
-     * @brief 圆角刻度。
+     * @brief Radius scale used by semantic themes.
      */
     property QtObject radius: QtObject {
         property real sm: 2.0
@@ -99,7 +100,7 @@ QtObject {
     }
 
     /**
-     * @brief 边框与控件尺寸基础值。
+     * @brief Base values for borders and control sizes.
      */
     property QtObject shape: QtObject {
         property real borderWidth: 1.0
@@ -109,7 +110,7 @@ QtObject {
     }
 
     /**
-     * @brief 透明度和动效基础值。
+     * @brief Base values for opacity and animation effects.
      */
     property QtObject effect: QtObject {
         property real disabledLight: 0.45

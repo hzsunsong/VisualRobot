@@ -41,17 +41,17 @@ namespace Ui
         virtual void qmlEngine(const QQmlEngine *qmlEngine) = 0;
 
         /**
-         * @brief Registers a plugin under a lookup name.
-         * @param[in] name Registry key.
+         * @brief Registers a plugin under a lookup id.
+         * @param[in] id Registry key.
          * @param[in] applicationPlugin Borrowed plugin pointer; registration does not transfer ownership.
          */
-        virtual void registerPlugin(const QString &name, const IApplicationPlugin *applicationPlugin) = 0;
+        virtual void registerPlugin(const QString &id, const IApplicationPlugin *applicationPlugin) = 0;
 
         /**
          * @brief Removes a plugin registration without destroying the plugin.
-         * @param[in] name Registry key to remove.
+         * @param[in] id Registry key to remove.
          */
-        virtual void unregisterPlugin(const QString &name) = 0;
+        virtual void unregisterPlugin(const QString &id) = 0;
     };
 }
 

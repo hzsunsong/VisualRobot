@@ -5,10 +5,12 @@
 
 #include <QQmlEngine>
 #include <QQmlContext>
+#include <QQmlComponent>
 #include "cxx/cxx_kit.h"
 #include "Device/device_def.h"
 #include "Device/devicepluginset.h"
 #include "Ui/uiset.h"
+#include "ui/iapplicationplugin.h"
 #include "application.h"
 
 Application::Application::Application(QQmlEngine *qmlEngine, QObject *parent)
@@ -27,18 +29,35 @@ bool Application::Application::openDevice(const QString &devicePluginName, Devic
     return m_devicePluginSet->openDevice(std::string(devicePluginName.toLocal8Bit().constData()), deviceId, Device::ConnectType::Network);
 }
 
-QString Application::Application::icon(const QString &applicationPluginName) const
+QList<QVariantMap> Application::Application::applicationPlugins() const
 {
     if (!m_uiSet) return {};
 
-    return m_uiSet->icon(applicationPluginName);
-}
+    QList<QVariantMap> plugins;
+    QMapIterator<QString, Ui::IApplicationPlugin *> mapItor{m_uiSet->loadPlugin(m_qmlEngine)};
 
-QQmlComponent *Application::Application::qmlComponent(const QString &applicationPluginName) const
-{
-    if (!m_uiSet) return {};
+    while (mapItor.hasNext())
+    {
+        mapItor.next();
+        const auto applicationPlugin{mapItor.value()};
 
-    return m_uiSet->qmlComponent(applicationPluginName);
+        CHECK_PTR_CONTINUE(applicationPlugin)
+
+        const auto uiDescriptor{applicationPlugin->descriptor()};
+        const auto icon{uiDescriptor.icon};
+        const auto name{uiDescriptor.name};
+        const auto description{uiDescriptor.description};
+        const auto qmlComponent{applicationPlugin->qmlComponent()};
+
+        CHECK_PTR_CONTINUE(qmlComponent)
+
+        plugins << QVariantMap{{"icon" , icon},
+                               {"name", name},
+                               {"description", description},
+                               {"qmlComponent", QVariant::fromValue(qmlComponent)}};
+    }
+
+    return plugins;
 }
 
 void Application::Application::initial()
@@ -67,8 +86,6 @@ void Application::Application::loadPlugin()
     CHECK_PTR_RETURN(m_uiSet)
 
     cxx::free(m_devicePluginNames);
-    cxx::free(m_uiPluginNames);
 
     m_devicePluginNames = m_devicePluginSet->loadPlugin();
-    m_uiPluginNames = m_uiSet->loadPlugin(m_qmlEngine);
 }

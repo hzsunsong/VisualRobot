@@ -6,14 +6,21 @@
 #include "Ui/ui_def.h"
 #include "remotecontrolplugin.h"
 
-QString RemoteControl::RemoteControlPlugin::name() const
+namespace
 {
-    return QObject::tr("RemoteControlPlugin");
+    static constexpr auto PLUGIN_ID{"RemoteControlPlugin"};
 }
 
-QString RemoteControl::RemoteControlPlugin::icon() const
+QString RemoteControl::RemoteControlPlugin::id() const
 {
-    return "qrc:/RemoteControl/image/remotecontrol.svg";
+    return PLUGIN_ID;
+}
+
+Ui::UiDescriptor RemoteControl::RemoteControlPlugin::descriptor() const
+{
+    return Ui::UiDescriptor{QObject::tr("RemoteControl"),
+                            "qrc:/RemoteControl/image/remotecontrol.svg",
+                            ""};
 }
 
 int RemoteControl::RemoteControlPlugin::initial(const Ui::Context *context)

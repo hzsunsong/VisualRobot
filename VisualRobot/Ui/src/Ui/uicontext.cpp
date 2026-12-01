@@ -1,20 +1,20 @@
 /**
  * @file uicontext.cpp
- * @brief Non-owning plugin registration with duplicate-name protection.
+ * @brief Non-owning plugin registration with duplicate-id protection.
  */
 
 #include "uicontext.h"
 
-void Ui::UiContext::registerPlugin(const QString &name, const IApplicationPlugin *applicationPlugin)
+void Ui::UiContext::registerPlugin(const QString &id, const IApplicationPlugin *applicationPlugin)
 {
-    if (m_applicationPlugins.contains(name)) return;
+    if (m_applicationPlugins.contains(id)) return;
 
-    m_applicationPlugins.insert(name, const_cast<IApplicationPlugin *>(applicationPlugin));
+    m_applicationPlugins.insert(id, const_cast<IApplicationPlugin *>(applicationPlugin));
 }
 
-void Ui::UiContext::unregisterPlugin(const QString &name)
+void Ui::UiContext::unregisterPlugin(const QString &id)
 {
-    if (!m_applicationPlugins.contains(name)) return;
+    if (!m_applicationPlugins.contains(id)) return;
 
-    m_applicationPlugins.remove(name);
+    m_applicationPlugins.remove(id);
 }

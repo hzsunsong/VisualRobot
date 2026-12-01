@@ -28,7 +28,7 @@ Ui::UiSet::~UiSet()
     cleanup();
 }
 
-QStringList Ui::UiSet::loadPlugin(const QQmlEngine *qmlEngine)
+QMap<QString, Ui::IApplicationPlugin *> Ui::UiSet::loadPlugin(const QQmlEngine *qmlEngine)
 {
     cleanupPlugin();
 
@@ -42,7 +42,6 @@ QStringList Ui::UiSet::loadPlugin(const QQmlEngine *qmlEngine)
 
     pluginDir += QDir::toNativeSeparators(PLUGIN_DIR);
     const auto files{QDir{pluginDir}.entryInfoList(QDir::Files | QDir::NoDotAndDotDot)};
-    QStringList pluginNames;
 
     for (const auto &file : files)
     {
@@ -64,37 +63,12 @@ QStringList Ui::UiSet::loadPlugin(const QQmlEngine *qmlEngine)
          * @brief Registers every accepted interface even when its initialization hook reports failure.
          */
         applicationPlugin->initial(m_context.get());
-        const auto name{applicationPlugin->name()};
-        const auto icon{applicationPlugin->icon()};
-        m_context->registerPlugin(name, applicationPlugin);
-        m_icons.insert(name, icon);
-        m_applicationPlugins.insert(name, applicationPlugin);
-        pluginNames << name;
-        const auto qmlComponent{applicationPlugin->qmlComponent()};
-
-        CHECK_PTR_CONTINUE(qmlComponent)
-
-        /**
-         * @brief Caches non-null components without checking QML load status; cleanup deletes the cached pointers.
-         */
-        m_qmlComponents.insert(name, qmlComponent);
+        const auto id{applicationPlugin->id()};
+        m_context->registerPlugin(id, applicationPlugin);
+        m_applicationPlugins.insert(id, applicationPlugin);
     }
 
-    return pluginNames;
-}
-
-QString Ui::UiSet::icon(const QString &pluginName) const
-{
-    if (!m_icons.contains(pluginName)) return {};
-
-    return m_icons[pluginName];
-}
-
-QQmlComponent *Ui::UiSet::qmlComponent(const QString &pluginName) const
-{
-    if (!m_qmlComponents.contains(pluginName)) return {};
-
-    return m_qmlComponents[pluginName];
+    return m_applicationPlugins;
 }
 
 void Ui::UiSet::cleanup()
@@ -111,21 +85,14 @@ void Ui::UiSet::cleanupPlugin()
     while (mapItor.hasNext())
     {
         mapItor.next();
-        const auto name{mapItor.key()};
-        m_context->unregisterPlugin(name);
+        const auto id{mapItor.key()};
+        m_context->unregisterPlugin(id);
         const auto applicationPlugin{mapItor.value()};
 
         CHECK_PTR_CONTINUE(applicationPlugin)
 
         applicationPlugin->cleanup();
-    }
-
-    QMapIterator<QString, QQmlComponent *> mapItor2{m_qmlComponents};
-
-    while (mapItor2.hasNext())
-    {
-        mapItor2.next();
-        auto qmlComponent{mapItor2.value()};
+        auto qmlComponent{applicationPlugin->qmlComponent()};
 
         CHECK_PTR_CONTINUE(qmlComponent)
 
@@ -133,6 +100,4 @@ void Ui::UiSet::cleanupPlugin()
     }
 
     cxx::free(m_applicationPlugins);
-    cxx::free(m_icons);
-    cxx::free(m_qmlComponents);
 }

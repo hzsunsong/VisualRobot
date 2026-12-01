@@ -16,7 +16,7 @@ find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Quick)
 qt_policy(SET QTP0001 NEW)
 
 # @brief Register QuickTheme.qml as the singleton theme entry of the QML module.
-set_source_files_properties(QuickTheme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/QuickTheme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_library(${PROJECT_NAME} SHARED)
 qt_add_qml_module(${PROJECT_NAME}
@@ -25,10 +25,10 @@ qt_add_qml_module(${PROJECT_NAME}
     RESOURCES
         res.qrc
     QML_FILES
-        QuickTheme.qml
-        ThemeBase.qml
-        LightStyle.qml
-        DarkStyle.qml
+        qml/QuickTheme.qml
+        qml/ThemeBase.qml
+        qml/LightStyle.qml
+        qml/DarkStyle.qml
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
