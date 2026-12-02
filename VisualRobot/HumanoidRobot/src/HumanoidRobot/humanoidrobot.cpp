@@ -1,6 +1,6 @@
 /**
  * @file humanoidrobot.cpp
- * @brief Humanoid plugin lifecycle logging and generic device set allocation.
+ * @brief Humanoid plugin id, lifecycle logging, and generic device set allocation.
  */
 
 #include "cxx/logger.h"
@@ -13,7 +13,7 @@ namespace Device
     PLUMA_PROVIDER_SOURCE(IDevicePlugin, DEVICE_PLUGIN_VERSION, DEVICE_PLUGIN_LOWEST_VERSION)
 }
 
-std::string HumanoidRobot::HumanoidRobot::name() const
+std::string HumanoidRobot::HumanoidRobot::id() const
 {
     return "HumanoidRobotPlugin";
 }

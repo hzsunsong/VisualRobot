@@ -22,11 +22,11 @@ Application::Application::Application(QQmlEngine *qmlEngine, QObject *parent)
     initial();
 }
 
-bool Application::Application::openDevice(const QString &devicePluginName, Device::DEVICE_ID deviceId)
+bool Application::Application::openDevice(const QString &devicePluginId, Device::DEVICE_ID deviceId)
 {
     CHECK_PTR_RETURN_FALSE(m_devicePluginSet)
 
-    return m_devicePluginSet->openDevice(std::string(devicePluginName.toLocal8Bit().constData()), deviceId, Device::ConnectType::Network);
+    return m_devicePluginSet->openDevice(std::string(devicePluginId.toLocal8Bit().constData()), deviceId, Device::ConnectType::Network);
 }
 
 /**
@@ -92,7 +92,7 @@ void Application::Application::loadPlugin()
 
     CHECK_PTR_RETURN(m_uiSet)
 
-    cxx::free(m_devicePluginNames);
+    cxx::free(m_devicePluginIds);
 
-    m_devicePluginNames = m_devicePluginSet->loadPlugin();
+    m_devicePluginIds = m_devicePluginSet->loadPlugin();
 }

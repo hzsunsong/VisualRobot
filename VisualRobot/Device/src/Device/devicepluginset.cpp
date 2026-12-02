@@ -33,7 +33,7 @@ cxx::string_list<> Device::DevicePluginSet::loadPlugin()
                       m_pluma->loadFromFolder(PLUGIN_DIR, true));
     std::vector<IDevicePluginProvider *> providers;
     m_pluma->getProviders(providers);
-    cxx::string_list<> devicePluginNames;
+    cxx::string_list<> devicePluginIds;
 
     for (const auto &provider : providers)
     {
@@ -53,19 +53,19 @@ cxx::string_list<> Device::DevicePluginSet::loadPlugin()
             continue;
         }
 
-        const auto name{devicePlugin->name()};
+        const auto id{devicePlugin->id()};
 
-        if (name.empty())
+        if (id.empty())
         {
-            cxx::logger::error("the device plugin name is nullptr.devicePlugin:{}", reinterpret_cast<std::uintptr_t>(devicePlugin));
+            cxx::logger::error("the device plugin id is empty.devicePlugin:{}", reinterpret_cast<std::uintptr_t>(devicePlugin));
 
             continue;
         }
 
         /**
-         * @brief Records the name before initialization, so the result is not a list of registered plugins.
+         * @brief Records the id before initialization, so the result is not a list of registered plugins.
          */
-        devicePluginNames.emplace_back(name);
+        devicePluginIds.emplace_back(id);
 
         if (0 != devicePlugin->initial())
         {
@@ -83,16 +83,16 @@ cxx::string_list<> Device::DevicePluginSet::loadPlugin()
             continue;
         }
 
-        m_devicePlugins.emplace(name, devicePlugin);
-        m_deviceSets.emplace(name, deviceSet);
+        m_devicePlugins.emplace(id, devicePlugin);
+        m_deviceSets.emplace(id, deviceSet);
     }
 
-    return devicePluginNames;
+    return devicePluginIds;
 }
 
-bool Device::DevicePluginSet::openDevice(const std::string &devicePluginName, ::Device::DEVICE_ID deviceId, ConnectType connectType)
+bool Device::DevicePluginSet::openDevice(const std::string &devicePluginId, ::Device::DEVICE_ID deviceId, ConnectType connectType)
 {
-    const auto itor{m_deviceSets.find(devicePluginName)};
+    const auto itor{m_deviceSets.find(devicePluginId)};
 
     if (m_deviceSets.cend() == itor) return false;
 

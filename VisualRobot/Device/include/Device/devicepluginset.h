@@ -52,21 +52,21 @@ namespace Device
 
         /**
          * @brief Loads providers recursively from plugins/device and initializes their plugins.
-         * @return Non-empty plugin names encountered before initialization and device set creation.
+         * @return Non-empty plugin ids encountered before initialization and device set creation.
          * The list can therefore include plugins that were not successfully registered.
          * @note Previous registered objects are cleaned up and their libraries unloaded before loading.
          */
         cxx::string_list<> loadPlugin();
         /**
          * @brief Looks up a registered device set and opens its device.
-         * @param[in] devicePluginName The exact plugin name used as the registration key.
+         * @param[in] devicePluginId The exact plugin id used as the registration key.
          * @param[in] deviceId The device identifier, created on demand by the set.
          * @param[in] connectType The requested transport; currently only Network is supported.
          * @return True only if lookup and endpoint creation succeed and open() returns NoError.
          * @note Network connections currently use the fixed endpoint 192.168.0.1:5050.
          * Unsupported transports trigger an assertion and otherwise return false.
          */
-        bool openDevice(const std::string &devicePluginName, ::Device::DEVICE_ID deviceId, ConnectType connectType);
+        bool openDevice(const std::string &devicePluginId, ::Device::DEVICE_ID deviceId, ConnectType connectType);
     private:
         /**
          * @brief Calls plugin cleanup, deletes registered objects, and unloads all plugin libraries.
@@ -86,7 +86,7 @@ namespace Device
          */
         std::map<std::string, IDevicePlugin *> m_devicePlugins;
         /**
-         * @brief Owns device set pointers indexed by the same keys as the registered plugins.
+         * @brief Owns device set pointers indexed by the same plugin ids as the registered plugins.
          */
         std::map<std::string, DeviceSet *> m_deviceSets;
     };

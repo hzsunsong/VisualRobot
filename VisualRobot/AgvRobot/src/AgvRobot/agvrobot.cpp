@@ -1,6 +1,6 @@
 /**
  * @file agvrobot.cpp
- * @brief AGV plugin name, lifecycle logging, and device set allocation.
+ * @brief AGV plugin id, lifecycle logging, and device set allocation.
  */
 
 #include "cxx/logger.h"
@@ -13,7 +13,7 @@ namespace Device
     PLUMA_PROVIDER_SOURCE(IDevicePlugin, DEVICE_PLUGIN_VERSION, DEVICE_PLUGIN_LOWEST_VERSION)
 }
 
-std::string AgvRobot::AgvRobot::name() const
+std::string AgvRobot::AgvRobot::id() const
 {
     return "AgvRobotPlugin";
 }

@@ -24,10 +24,10 @@ namespace Device
         DELETE_CLASS_DEFAULT_OPERATION_V(IDevicePlugin);
 
         /**
-         * @brief Gets the plugin lookup key.
-         * @return A non-empty name; registered plugins should use distinct names.
+         * @brief Gets the unique identifier used as the device plugin lookup key.
+         * @return A non-empty id; registered plugins must use distinct ids.
          */
-        virtual std::string name() const = 0;
+        virtual std::string id() const = 0;
 
         /**
          * @brief Initializes plugin resources before creating its device set.

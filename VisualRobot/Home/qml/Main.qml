@@ -17,16 +17,16 @@ Item {
     readonly property string humanoidRobotName: qsTr("Humanoid Robot")
 
     /**
-     * @brief Plugin registration key passed to C++; it must match the registered plugin name.
+     * @brief Plugin registration key passed to C++; it must match the registered plugin id.
      * @note Do not translate this key because translation would break plugin lookup.
      */
-    readonly property string agvRobotPluginName: "AgvRobotPlugin"
+    readonly property string agvRobotPluginId: "AgvRobotPlugin"
 
     /**
-     * @brief Plugin registration key passed to C++; it must match the registered plugin name.
+     * @brief Plugin registration key passed to C++; it must match the registered plugin id.
      * @note Do not translate this key because translation would break plugin lookup.
      */
-    readonly property string humanoidRobotPluginName: "HumanoidRobotPlugin"
+    readonly property string humanoidRobotPluginId: "HumanoidRobotPlugin"
 
     /**
      * @brief Notifies listeners after a clicked entry attempts to open its device.
@@ -75,7 +75,7 @@ Item {
                 const robotId = modelData.id
                 const robotName = modelData.name
 
-                if (!__private.openDevice(__private.devicePluginName(robotName), robotId)) {
+                if (!__private.openDevice(__private.devicePluginId(robotName), robotId)) {
                     console.error("Failed to open device:", robotName, robotId)
                 }
 
@@ -109,25 +109,25 @@ Item {
                                                                           "#D9E7FF")
 
         /**
-         * @brief Maps a robot display label to its configured plugin key.
+         * @brief Maps a robot display label to its configured plugin id.
          * @param[in] robotName Display label of the selected entry.
-         * @return The corresponding plugin key, or an empty string for an unknown label.
+         * @return The corresponding plugin id, or an empty string for an unknown label.
          */
-        function devicePluginName(robotName : string) : string {
-            if (root.agvRobotName === robotName) return root.agvRobotPluginName
-            else if (root.humanoidRobotName === robotName) return root.humanoidRobotPluginName
+        function devicePluginId(robotName : string) : string {
+            if (root.agvRobotName === robotName) return root.agvRobotPluginId
+            else if (root.humanoidRobotName === robotName) return root.humanoidRobotPluginId
 
             return ""
         }
 
         /**
          * @brief Forwards a device-open request to the application context object.
-         * @param[in] devicePluginName Plugin registration key.
+         * @param[in] devicePluginId Plugin registration key.
          * @param[in] deviceId Identifier stored in the list entry.
          * @return The result reported by the application context object.
          */
-        function openDevice(devicePluginName : string, deviceId : int) : bool {
-            return $app.openDevice(devicePluginName, deviceId)
+        function openDevice(devicePluginId : string, deviceId : int) : bool {
+            return $app.openDevice(devicePluginId, deviceId)
         }
     }
 }

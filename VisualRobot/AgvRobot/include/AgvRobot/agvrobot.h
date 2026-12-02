@@ -28,10 +28,10 @@ namespace AgvRobot
         DELETE_CLASS_DEFAULT_OPERATION(AgvRobot);
 
         /**
-         * @brief Gets the identifier used to select this plugin.
+         * @brief Gets the unique identifier used to select this plugin.
          * @return The literal "AgvRobotPlugin".
          */
-        std::string name() const override;
+        std::string id() const override;
 
         /**
          * @brief Logs plugin initialization without allocating device resources.

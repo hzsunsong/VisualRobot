@@ -44,11 +44,11 @@ namespace Application
 
         /**
          * @brief Opens a device through its plugin using the network transport.
-         * @param[in] devicePluginName The plugin registration key, converted to local 8-bit text.
+         * @param[in] devicePluginId The plugin registration key, converted to local 8-bit text.
          * @param[in] deviceId The identifier within the plugin's device set.
          * @return True when the plugin manager exists and the device reports successful opening.
          */
-        Q_INVOKABLE bool openDevice(const QString &devicePluginName, Device::DEVICE_ID deviceId);
+        Q_INVOKABLE bool openDevice(const QString &devicePluginId, Device::DEVICE_ID deviceId);
 
         /**
          * @brief Collects UI plugin display metadata and page components for QML.
@@ -65,7 +65,7 @@ namespace Application
          */
         void initialContextProperties();
         /**
-         * @brief Reloads device plugins and records their registration names.
+         * @brief Reloads device plugins and records their registration ids.
          * @note The device manager cleans up previous registrations before loading; UI plugins are reloaded on demand by applicationPlugins().
          */
         void loadPlugin();
@@ -76,7 +76,7 @@ namespace Application
         QQmlEngine *m_qmlEngine{nullptr};
         std::unique_ptr<Device::DevicePluginSet> m_devicePluginSet;
         std::unique_ptr<Ui::UiSet> m_uiSet;
-        cxx::string_list<> m_devicePluginNames;
+        cxx::string_list<> m_devicePluginIds;
     };
 }
 
