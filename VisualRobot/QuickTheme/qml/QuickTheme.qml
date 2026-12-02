@@ -9,6 +9,7 @@
  */
 
 pragma Singleton
+
 import QtQuick
 
 QtObject {
@@ -26,19 +27,13 @@ QtObject {
      * A custom theme may only define the token groups and componentOverrides
      * that it needs. Missing entries are read from fallbackStyle.
      */
-    property QtObject themeStyle: lightStyle
+    property QtObject themeStyle: root.lightStyle
 
     /** @brief Fallback theme used when the current theme lacks a token. */
-    property QtObject fallbackStyle: lightStyle
+    property QtObject fallbackStyle: root.lightStyle
 
     /** @brief Name of the current style. */
     property string styleName: "light"
-
-    /** @brief Registry that maps style names to theme objects. */
-    property var themeRegistry: ({})
-
-    /** @brief Names of all registered themes. */
-    property var themeNames: []
 
     /**
      * @brief Registers a theme that can be selected by name through setStyle().
@@ -52,12 +47,12 @@ QtObject {
 
     /**
      * @brief Reads a property by dot-separated path.
-     * @param[in] root Object from which the lookup starts.
+     * @param[in] object Object from which the lookup starts.
      * @param[in] path Dot-separated property path.
      * @return The value at the path, or undefined when the path does not exist.
      */
-    function valueAt(root : var, path : string) : var {
-        return __private.valueAt(root, path)
+    function valueAt(object : var, path : string) : var {
+        return __private.valueAt(object, path)
     }
 
     /**
@@ -99,7 +94,15 @@ QtObject {
     }
 
     /** @brief Private implementation object holding theme logic. */
-    property QtObject __private: QtObject {
+    readonly property QtObject __private: QtObject {
+        id: privateImplementation
+
+        /** @brief Registry that maps style names to theme objects. */
+        property var themeRegistry: ({})
+
+        /** @brief Names of all registered themes. */
+        property var themeNames: []
+
         /**
          * @brief Implements theme registration.
          * @param[in] name Theme name.
@@ -115,15 +118,15 @@ QtObject {
                 return false
             }
 
-            if (undefined === root.themeRegistry[name]) {
-                let names = root.themeNames
+            if (undefined === themeRegistry[name]) {
+                let names = themeNames
                 names.push(name)
-                root.themeNames = names
+                themeNames = names
             }
 
-            let registry = root.themeRegistry
+            let registry = themeRegistry
             registry[name] = theme
-            root.themeRegistry = registry
+            themeRegistry = registry
             return true
         }
 
@@ -163,13 +166,13 @@ QtObject {
          * @return The resolved style value.
          */
         function themeToken(path : string, fallback : var) : var {
-            let value = __private.valueAt(root.themeStyle, path)
+            let value = privateImplementation.valueAt(root.themeStyle, path)
 
             if (undefined !== value && null !== value) {
                 return value
             }
 
-            value = __private.valueAt(root.fallbackStyle, path)
+            value = privateImplementation.valueAt(root.fallbackStyle, path)
 
             if (undefined !== value && null !== value) {
                 return value
@@ -189,15 +192,15 @@ QtObject {
             if (undefined !== componentPath
                     && null !== componentPath
                     && "" !== componentPath) {
-                const componentValue = __private.valueAt(root.themeStyle,
-                                                      "componentOverrides." + componentPath)
+                const componentValue = privateImplementation.valueAt(root.themeStyle,
+                                                                    "componentOverrides." + componentPath)
 
                 if (undefined !== componentValue && null !== componentValue) {
                     return componentValue
                 }
             }
 
-            return __private.themeToken(themePath, fallback)
+            return privateImplementation.themeToken(themePath, fallback)
         }
 
         /**
@@ -224,11 +227,11 @@ QtObject {
                 targetName = "dark"
                 root.fallbackStyle = root.darkStyle
             } else if ("string" === typeof style) {
-                if (undefined === root.themeRegistry[style] || null === root.themeRegistry[style]) {
+                if (undefined === themeRegistry[style] || null === themeRegistry[style]) {
                     return false
                 }
 
-                targetStyle = root.themeRegistry[style]
+                targetStyle = themeRegistry[style]
                 targetName = style
 
                 if (baseStyleProvided) {

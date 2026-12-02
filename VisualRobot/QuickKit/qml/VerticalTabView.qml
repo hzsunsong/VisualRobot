@@ -142,6 +142,12 @@ Item {
         clip: true
         interactive: false
 
+        /** @brief Scale-driven margins are bound here so resize updates are applied. */
+        anchors {
+            topMargin: __private.railPaddingTop
+            bottomMargin: __private.railPaddingBottom
+        }
+
         model: ListModel {
             id: listModel
         }
@@ -206,32 +212,32 @@ Item {
     QtObject {
         id: __private
 
-        /** @brief Width of the navigation rail panel. */
-        readonly property real tabBarWidth: 64 * QuickKitDef.scale.x
+        /** @brief Width of the navigation rail panel in design units. */
+        readonly property real tabBarWidth: QuickKitDef.dp(64)
 
-        /** @brief Horizontal padding between rail entries and rail edges. */
-        readonly property real railPaddingHorizontal: 7 * QuickKitDef.scale.x
+        /** @brief Horizontal padding between rail entries and rail edges in design units. */
+        readonly property real railPaddingHorizontal: QuickKitDef.dp(7)
 
-        /** @brief Top padding applied to the entry list. */
-        readonly property real railPaddingTop: 10 * QuickKitDef.scale.y
+        /** @brief Top padding applied to the entry list in design units. */
+        readonly property real railPaddingTop: QuickKitDef.dp(10)
 
-        /** @brief Bottom padding applied to the entry list. */
-        readonly property real railPaddingBottom: 8 * QuickKitDef.scale.y
+        /** @brief Bottom padding applied to the entry list in design units. */
+        readonly property real railPaddingBottom: QuickKitDef.dp(8)
 
-        /** @brief Preferred height of a page entry. */
-        readonly property real tabBarHeight: 54 * QuickKitDef.scale.y
+        /** @brief Preferred height of a page entry in design units, sized to contain scaled content. */
+        readonly property real tabBarHeight: QuickKitDef.dp(60)
 
-        /** @brief Height reserved for a separator entry. */
-        readonly property real separatorHeight: 17 * QuickKitDef.scale.y
+        /** @brief Height reserved for a separator entry in design units. */
+        readonly property real separatorHeight: QuickKitDef.dp(17)
 
-        /** @brief Thickness of a separator line. */
-        readonly property real separatorWidth: 1 * QuickKitDef.scale.y
+        /** @brief Thickness of a separator line in design units. */
+        readonly property real separatorWidth: QuickKitDef.dp(1)
 
-        /** @brief Horizontal inset of a separator line. */
-        readonly property real separatorMarginHorizontal: 12 * QuickKitDef.scale.x
+        /** @brief Horizontal inset of a separator line in design units. */
+        readonly property real separatorMarginHorizontal: QuickKitDef.dp(12)
 
-        /** @brief Width of the rail border line. */
-        readonly property real borderWidth: 1 * QuickKitDef.scale.x
+        /** @brief Width of the rail border line in design units. */
+        readonly property real borderWidth: QuickKitDef.dp(1)
 
         /** @brief Background color of the navigation rail. */
         readonly property color railBackgroundColor: QuickTheme.styleToken("verticalTabView.background",
@@ -440,8 +446,6 @@ Item {
             railPanel.anchors.bottom = root.bottom
             listView.anchors.top = root.top
             listView.anchors.bottom = root.bottom
-            listView.anchors.topMargin = __private.railPaddingTop
-            listView.anchors.bottomMargin = __private.railPaddingBottom
             stackLayout.anchors.top = root.top
             stackLayout.anchors.bottom = root.bottom
 
@@ -452,7 +456,7 @@ Item {
                     stackLayout.anchors.left = railPanel.right
                     stackLayout.anchors.right = root.right
                 }
-                    break
+                break
 
                 case VerticalTabView.Alignment.Right: {
                     railPanel.anchors.right = root.right
@@ -460,7 +464,7 @@ Item {
                     stackLayout.anchors.left = root.left
                     stackLayout.anchors.right = railPanel.left
                 }
-                    break
+                break
 
                 default:
                     console.assert(false)

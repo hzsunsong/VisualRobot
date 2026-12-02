@@ -42,9 +42,6 @@ Item {
             margins: 12
         }
 
-        clip: true
-        currentIndex: -1
-
         /** @brief Keep a zero-based ID in each entry so repeated display labels remain distinguishable. */
         model: [
             { "id": 0, "name": root.agvRobotName },
@@ -54,6 +51,9 @@ Item {
             { "id": 4, "name": root.humanoidRobotName },
             { "id": 5, "name": root.humanoidRobotName }
         ]
+
+        clip: true
+        currentIndex: -1
 
         delegate: ItemDelegate {
             id: robotDelegate

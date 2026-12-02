@@ -18,83 +18,189 @@ QtObject {
      * @brief Semantic color set referenced by controls by default.
      */
     property QtObject palette: QtObject {
-        property color windowBackground: base.color.neutral25
-        property color windowForeground: base.color.neutral900
-        property color surface: base.color.neutral0
-        property color surfaceVariant: base.color.neutral100
-        property color surfaceForeground: base.color.neutral900
-        property color surfaceSecondaryForeground: base.color.neutral500
-        property color controlBackground: base.color.neutral0
-        property color controlBackgroundHovered: base.color.neutralHover
-        property color controlBackgroundPressed: base.color.neutralPressed
-        property color controlForeground: base.color.neutral900
-        property color controlBorder: base.color.neutral250
-        property color controlBorderFocused: base.color.primary500
-        property color accent: base.color.primary500
-        property color accentHovered: base.color.primary600
-        property color accentPressed: base.color.primary700
-        property color accentForeground: base.color.neutral0
-        property color disabledBackground: base.color.neutral150
-        property color disabledForeground: base.color.neutral400
-        property color placeholderForeground: base.color.neutral400
-        property color focusRing: base.color.focusLight
-        property color selectionBackground: base.color.selectionLightBackground
-        property color selectionForeground: base.color.selectionLightForeground
-        property color divider: base.color.neutral200
-        property color negative: base.color.dangerLight
-        property color warning: base.color.warningLight
-        property color positive: base.color.successLight
-        property color info: base.color.infoLight
+        /** @brief Application window background color. */
+        property color windowBackground: root.base.color.neutral25
+
+        /** @brief Application window foreground color. */
+        property color windowForeground: root.base.color.neutral900
+
+        /** @brief Primary surface color. */
+        property color surface: root.base.color.neutral0
+
+        /** @brief Alternative surface color. */
+        property color surfaceVariant: root.base.color.neutral100
+
+        /** @brief Foreground color used on primary surfaces. */
+        property color surfaceForeground: root.base.color.neutral900
+
+        /** @brief Secondary foreground color used on surfaces. */
+        property color surfaceSecondaryForeground: root.base.color.neutral500
+
+        /** @brief Background color of controls. */
+        property color controlBackground: root.base.color.neutral0
+
+        /** @brief Control background color on hover. */
+        property color controlBackgroundHovered: root.base.color.neutralHover
+
+        /** @brief Control background color when pressed. */
+        property color controlBackgroundPressed: root.base.color.neutralPressed
+
+        /** @brief Foreground color of controls. */
+        property color controlForeground: root.base.color.neutral900
+
+        /** @brief Default border color of controls. */
+        property color controlBorder: root.base.color.neutral250
+
+        /** @brief Border color of focused controls. */
+        property color controlBorderFocused: root.base.color.primary500
+
+        /** @brief Primary accent color. */
+        property color accent: root.base.color.primary500
+
+        /** @brief Accent color on hover. */
+        property color accentHovered: root.base.color.primary600
+
+        /** @brief Accent color when pressed. */
+        property color accentPressed: root.base.color.primary700
+
+        /** @brief Foreground color placed on accent surfaces. */
+        property color accentForeground: root.base.color.neutral0
+
+        /** @brief Background color of disabled controls. */
+        property color disabledBackground: root.base.color.neutral150
+
+        /** @brief Foreground color of disabled controls. */
+        property color disabledForeground: root.base.color.neutral400
+
+        /** @brief Foreground color of placeholder text. */
+        property color placeholderForeground: root.base.color.neutral400
+
+        /** @brief Color of the focus ring. */
+        property color focusRing: root.base.color.focusLight
+
+        /** @brief Background color of selected items. */
+        property color selectionBackground: root.base.color.selectionLightBackground
+
+        /** @brief Foreground color of selected items. */
+        property color selectionForeground: root.base.color.selectionLightForeground
+
+        /** @brief Color of divider lines. */
+        property color divider: root.base.color.neutral200
+
+        /** @brief Color used for negative states. */
+        property color negative: root.base.color.dangerLight
+
+        /** @brief Color used for warning states. */
+        property color warning: root.base.color.warningLight
+
+        /** @brief Color used for positive states. */
+        property color positive: root.base.color.successLight
+
+        /** @brief Color used for informational states. */
+        property color info: root.base.color.infoLight
     }
 
     /**
      * @brief Font roles that replace hard-coded font sizes in controls.
      */
     property QtObject font: QtObject {
-        property string family: base.font.family
+        /** @brief Default font family. */
+        property string family: root.base.font.family
 
+        /**
+         * @brief Font size roles.
+         */
         property QtObject size: QtObject {
-            property real caption: base.font.caption
-            property real body: base.font.body
-            property real subtitle: base.font.subtitle
-            property real title: base.font.title
-            property real headline: base.font.headline
+            /** @brief Caption font size. */
+            property real caption: root.base.font.caption
+
+            /** @brief Body font size. */
+            property real body: root.base.font.body
+
+            /** @brief Subtitle font size. */
+            property real subtitle: root.base.font.subtitle
+
+            /** @brief Title font size. */
+            property real title: root.base.font.title
+
+            /** @brief Headline font size. */
+            property real headline: root.base.font.headline
         }
 
+        /**
+         * @brief Font weight roles.
+         */
         property QtObject weight: QtObject {
+            /** @brief Regular font weight. */
             property int regular: Font.Normal
+
+            /** @brief Medium font weight. */
             property int medium: Font.Medium
+
+            /** @brief Semi-bold font weight. */
+            property int demiBold: Font.DemiBold
+
+            /** @brief Bold font weight. */
             property int bold: Font.Bold
         }
 
-        property real lineHeight: base.font.lineHeight
+        /** @brief Line-height multiplier. */
+        property real lineHeight: root.base.font.lineHeight
     }
 
     /**
      * @brief Metric roles that centralize control layout values.
      */
     property QtObject metric: QtObject {
-        property real spacing: base.spacing.sm
-        property real margin: base.spacing.md
-        property real padding: base.spacing.md
-        property real radius: base.radius.md
-        property real borderWidth: base.shape.borderWidth
-        property real separatorWidth: base.shape.separatorWidth
-        property real controlHeight: base.shape.controlHeight
-        property real iconSize: base.shape.iconSize
+        /** @brief Default spacing between items. */
+        property real spacing: root.base.spacing.sm
+
+        /** @brief Default outer margin. */
+        property real margin: root.base.spacing.md
+
+        /** @brief Default inner padding. */
+        property real padding: root.base.spacing.md
+
+        /** @brief Default corner radius. */
+        property real radius: root.base.radius.md
+
+        /** @brief Default border width. */
+        property real borderWidth: root.base.shape.borderWidth
+
+        /** @brief Default separator width. */
+        property real separatorWidth: root.base.shape.separatorWidth
+
+        /** @brief Default control height. */
+        property real controlHeight: root.base.shape.controlHeight
+
+        /** @brief Default icon edge length. */
+        property real iconSize: root.base.shape.iconSize
     }
 
     /**
      * @brief Effect roles that centralize shadow, opacity, and animation values.
      */
     property QtObject effect: QtObject {
-        property color shadowColor: base.color.shadowLight
-        property real shadowRadius: base.effect.shadowRadiusLight
+        /** @brief Shadow color. */
+        property color shadowColor: root.base.color.shadowLight
+
+        /** @brief Shadow radius. */
+        property real shadowRadius: root.base.effect.shadowRadiusLight
+
+        /** @brief Horizontal shadow offset. */
         property real shadowOffsetX: 0.0
-        property real shadowOffsetY: base.effect.shadowOffsetY
-        property real disabledOpacity: base.effect.disabledLight
-        property int durationFast: base.effect.durationFast
-        property int durationNormal: base.effect.durationNormal
+
+        /** @brief Vertical shadow offset. */
+        property real shadowOffsetY: root.base.effect.shadowOffsetY
+
+        /** @brief Opacity used for disabled elements. */
+        property real disabledOpacity: root.base.effect.disabledLight
+
+        /** @brief Duration of fast animations. */
+        property int durationFast: root.base.effect.durationFast
+
+        /** @brief Duration of normal animations. */
+        property int durationNormal: root.base.effect.durationNormal
     }
 
     /**

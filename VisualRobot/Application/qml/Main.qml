@@ -14,22 +14,20 @@ ApplicationWindow {
 
     width: __private.defaultWidth
     height: __private.defaultHeight
-
     title: qsTr("Visual Robot")
-
     color: __private.windowBackground
-    visibility: Window.Maximized
+    visible: true
 
     onWidthChanged: {
-        __private.updateScaleFactors()
+        __private.updateScaleFactor()
     }
 
     onHeightChanged: {
-        __private.updateScaleFactors()
+        __private.updateScaleFactor()
     }
 
     Component.onCompleted: {
-        __private.updateScaleFactors()
+        __private.updateScaleFactor()
     }
 
     VerticalTabView {
@@ -45,17 +43,20 @@ ApplicationWindow {
     QtObject {
         id: __private
 
-        /** @brief Reference width used to derive the horizontal scale factor. */
-        readonly property int defaultWidth: 1440
+        /** @brief Reference width used to derive the uniform UI scale factor. */
+        readonly property int defaultWidth: 1366
 
-        /** @brief Reference height used to derive the vertical scale factor. */
-        readonly property int defaultHeight: 810
+        /** @brief Reference height used to derive the uniform UI scale factor. */
+        readonly property int defaultHeight: 768
 
-        /** @brief Horizontal scale factor derived from the current window width. */
-        readonly property real horizontalScale: root.width / defaultWidth
+        /** @brief Scale factor derived from the current window width. */
+        readonly property real widthScale: root.width / defaultWidth
 
-        /** @brief Vertical scale factor derived from the current window height. */
-        readonly property real verticalScale: root.height / defaultHeight
+        /** @brief Scale factor derived from the current window height. */
+        readonly property real heightScale: root.height / defaultHeight
+
+        /** @brief Uniform scale factor that keeps layout and fonts in sync. */
+        readonly property real uiScale: Math.min(widthScale, heightScale)
 
         /** @brief Background color of the application window. */
         readonly property color windowBackground: QuickTheme.styleToken("applicationWindow.background",
@@ -63,27 +64,38 @@ ApplicationWindow {
                                                                         "#FAFAFA")
 
         /**
-         * @brief Applies window size based scale factors to QuickKit definitions.
+         * @brief Applies the uniform scale factor to QuickKit definitions.
          */
-        function updateScaleFactors() : void {
-            QuickKitDef.scale.x = horizontalScale
-            QuickKitDef.scale.y = verticalScale
+        function updateScaleFactor() : void {
+            QuickKitDef.uiScale = uiScale
         }
 
         /** @brief Loads application plugin pages into the navigation view. */
         function loadApplicationPlugins() : void {
             const applicationPlugins = $app.applicationPlugins()
+            let loadedPluginCount = 0
+
+            console.log("Loading application plugins:", applicationPlugins.length)
 
             for (let i = 0; i < applicationPlugins.length; ++i) {
                 const applicationPlugin = applicationPlugins[i]
 
-                if (null === applicationPlugin) continue
+                if (null === applicationPlugin) {
+                    console.warn("Skipping null application plugin at index:", i)
+
+                    continue
+                }
 
                 const icon = applicationPlugin["icon"]
                 const name = applicationPlugin["name"]
                 const qmlComponent = applicationPlugin["qmlComponent"]
                 tabView.append(icon, name, qmlComponent)
+                ++loadedPluginCount
+
+                console.log("Loaded application plugin:", name, "icon:", icon)
             }
+
+            console.log("Loaded application plugins:", loadedPluginCount)
         }
     }
 }

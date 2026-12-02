@@ -61,17 +61,20 @@ Item {
 
         spacing: __private.iconTextSpacing
 
+        /** @brief Prevents scaled content from painting over adjacent rail entries. */
+        clip: true
+
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
         }
 
         Image {
+            Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: __private.iconSize
             Layout.preferredHeight: __private.iconSize
             Layout.maximumWidth: __private.iconSize
             Layout.maximumHeight: __private.iconSize
-            Layout.alignment: Qt.AlignHCenter
             source: root.icon
 
             sourceSize {
@@ -84,15 +87,15 @@ Item {
         }
 
         Text {
-            Layout.fillWidth: true
             Layout.alignment: Qt.AlignHCenter
+            Layout.fillWidth: true
             text: root.text
             color: __private.textColor
 
             font {
                 family: __private.fontFamily
                 pointSize: __private.fontPointSize
-                weight: Font.DemiBold
+                weight: __private.fontWeight
             }
 
             horizontalAlignment: Text.AlignHCenter
@@ -134,36 +137,41 @@ Item {
         /** @brief Tracks hover from pointer devices that can leave a hover state. */
         property bool isHovered: false
 
-        /** @brief Corner radius of the tab background. */
-        readonly property real buttonRadius: 7 * QuickKitDef.scale.x
+        /** @brief Corner radius of the tab background in design units. */
+        readonly property real buttonRadius: QuickKitDef.dp(7)
 
-        /** @brief Horizontal padding inside the tab button. */
-        readonly property real buttonPaddingHorizontal: 2 * QuickKitDef.scale.x
+        /** @brief Horizontal padding inside the tab button in design units. */
+        readonly property real buttonPaddingHorizontal: QuickKitDef.dp(2)
 
-        /** @brief Vertical padding inside the tab button. */
-        readonly property real buttonPaddingVertical: 7 * QuickKitDef.scale.y
+        /** @brief Vertical padding inside the tab button in design units. */
+        readonly property real buttonPaddingVertical: QuickKitDef.dp(6)
 
-        /** @brief Spacing between the icon and the label. */
-        readonly property real iconTextSpacing: 5 * QuickKitDef.scale.y
+        /** @brief Spacing between the icon and the label in design units. */
+        readonly property real iconTextSpacing: QuickKitDef.dp(4)
 
-        /** @brief Preferred icon edge length. */
-        readonly property real iconSize: 21 * QuickKitDef.scale.x
+        /** @brief Preferred icon edge length in design units. */
+        readonly property real iconSize: QuickKitDef.dp(21)
 
-        /** @brief Width of the selection indicator. */
-        readonly property real indicatorWidth: 2 * QuickKitDef.scale.x
+        /** @brief Width of the selection indicator in design units. */
+        readonly property real indicatorWidth: QuickKitDef.dp(2)
 
-        /** @brief Distance from the indicator to the nearest rail edge. */
-        readonly property real indicatorInset: 14 * QuickKitDef.scale.y
+        /** @brief Distance from the indicator to the nearest rail edge in design units. */
+        readonly property real indicatorInset: QuickKitDef.dp(14)
 
         /** @brief Font family resolved from the theme. */
         readonly property string fontFamily: QuickTheme.styleToken("verticalTabBar.font.family",
                                                                    "font.family",
                                                                    "")
 
-        /** @brief Font size resolved from the theme. */
-        readonly property real fontPointSize: QuickTheme.styleToken("verticalTabBar.font.pointSize",
-                                                                    "font.size.body",
-                                                                    9)
+        /** @brief Scaled font size resolved from the theme. */
+        readonly property real fontPointSize: QuickKitDef.sp(QuickTheme.styleToken("verticalTabBar.font.pointSize",
+                                                                                   "font.size.body",
+                                                                                   9))
+
+        /** @brief Font weight resolved from the theme. */
+        readonly property int fontWeight: QuickTheme.styleToken("verticalTabBar.font.weight",
+                                                                "font.weight.demiBold",
+                                                                Font.DemiBold)
 
         /** @brief Text color for the normal state. */
         readonly property color normalTextColor: QuickTheme.styleToken("verticalTabBar.normal.text",
