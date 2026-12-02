@@ -32,7 +32,7 @@ int Home::HomePlugin::initial(const Ui::Context *context)
 
 QQmlComponent *Home::HomePlugin::qmlComponent() const
 {
-    return UiBase::ApplicationPlugin::qmlComponent("qrc:/qml/Main.qml");
+    return UiBase::ApplicationPlugin::qmlComponent("qrc:/Home/qml/Main.qml");
 }
 
 int Home::HomePlugin::cleanup()

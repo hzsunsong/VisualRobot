@@ -12,15 +12,25 @@ import QuickTheme 1.0
 ApplicationWindow {
     id: root
 
-    width: 640
-    height: 480
-    minimumWidth: 200
-    minimumHeight: 250
+    width: __private.defaultWidth
+    height: __private.defaultHeight
 
     title: qsTr("Visual Robot")
 
     color: __private.windowBackground
-    visible: true
+    visibility: Window.Maximized
+
+    onWidthChanged: {
+        __private.updateScaleFactors()
+    }
+
+    onHeightChanged: {
+        __private.updateScaleFactors()
+    }
+
+    Component.onCompleted: {
+        __private.updateScaleFactors()
+    }
 
     VerticalTabView {
         id: tabView
@@ -35,10 +45,30 @@ ApplicationWindow {
     QtObject {
         id: __private
 
+        /** @brief Reference width used to derive the horizontal scale factor. */
+        readonly property int defaultWidth: 1440
+
+        /** @brief Reference height used to derive the vertical scale factor. */
+        readonly property int defaultHeight: 810
+
+        /** @brief Horizontal scale factor derived from the current window width. */
+        readonly property real horizontalScale: root.width / defaultWidth
+
+        /** @brief Vertical scale factor derived from the current window height. */
+        readonly property real verticalScale: root.height / defaultHeight
+
         /** @brief Background color of the application window. */
         readonly property color windowBackground: QuickTheme.styleToken("applicationWindow.background",
                                                                         "palette.windowBackground",
                                                                         "#FAFAFA")
+
+        /**
+         * @brief Applies window size based scale factors to QuickKit definitions.
+         */
+        function updateScaleFactors() : void {
+            QuickKitDef.scale.x = horizontalScale
+            QuickKitDef.scale.y = verticalScale
+        }
 
         /** @brief Loads application plugin pages into the navigation view. */
         function loadApplicationPlugins() : void {
