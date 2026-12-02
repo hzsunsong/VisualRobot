@@ -1,6 +1,6 @@
 /**
  * @file uiset.h
- * @brief Discovery, lifecycle management, and cached resources of Qt UI plugins.
+ * @brief Discovery, lifecycle management, and registration of Qt UI plugins.
  */
 
 #ifndef UISET_H
@@ -13,7 +13,6 @@
 
 QT_BEGIN_NAMESPACE
 class QQmlEngine;
-class QQmlComponent;
 QT_END_NAMESPACE
 
 namespace Ui
@@ -22,8 +21,8 @@ namespace Ui
     class Context;
 
     /**
-     * @brief Loads Qt UI plugins and caches their icons and page components.
-     * @note Plugin instances are managed by Qt; this class deletes cached components.
+     * @brief Loads Qt UI plugins and exposes their plugin instances by id.
+     * @note Plugin instances are managed by Qt; this class calls cleanup hooks and deletes the returned page components.
      */
     class UI_EXPORT UiSet : public QObject
     {
@@ -35,19 +34,20 @@ namespace Ui
          */
         explicit UiSet(QObject *parent = nullptr);
         /**
-         * @brief Prevents duplication or transfer of cached component ownership.
+         * @brief Prevents duplication or transfer of the plugin manager.
          */
         DELETE_CLASS_DEFAULT_COPY_MOVE(UiSet);
         /**
-         * @brief Cleans up plugins and deletes cached components before destroying the context.
+         * @brief Cleans up plugins before destroying the shared context.
          */
         ~UiSet() override;
 
         /**
-         * @brief Cleans up the previous cache and scans plugins/ui below the executable directory.
+         * @brief Cleans up previous registrations and scans plugins/ui below the executable directory.
          * @param[in] qmlEngine Borrowed engine supplied to the shared context.
-         * @return Names of accepted interface instances, including those without a component.
-         * @note Initialization results and component readiness are not checked; duplicate names overwrite cache entries.
+         * @return Plugins keyed by their identifiers.
+         * @details Callers obtain page components from the returned plugin instances.
+         * @note Initialization results are not checked; duplicate identifiers overwrite registration entries.
          */
         QMap<QString, IApplicationPlugin *> loadPlugin(const QQmlEngine *qmlEngine);
     private:
@@ -56,8 +56,8 @@ namespace Ui
          */
         void cleanup();
         /**
-         * @brief Unregisters plugins, calls their cleanup hooks, deletes components, and clears caches.
-         * @note Plugin instances are not explicitly deleted or unloaded here.
+         * @brief Unregisters plugins, calls their cleanup hooks, deletes their page components, and clears registrations.
+         * @note Plugin instances are not deleted or unloaded here.
          */
         void cleanupPlugin();
 
@@ -66,7 +66,7 @@ namespace Ui
          */
         std::unique_ptr<Context> m_context;
         /**
-         * @brief Tracks Qt-managed plugin instances without owning their pointers.
+         * @brief Tracks Qt-managed plugin instances by id without owning their pointers.
          */
         QMap<QString, IApplicationPlugin *> m_applicationPlugins;
     };

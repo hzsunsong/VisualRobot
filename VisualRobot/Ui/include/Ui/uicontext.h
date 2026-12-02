@@ -1,6 +1,6 @@
 /**
  * @file uicontext.h
- * @brief Borrowed QML engine and named UI plugin registrations.
+ * @brief Borrowed QML engine and id-keyed UI plugin registrations.
  */
 
 #ifndef UICONTEXT_H

@@ -23,8 +23,17 @@ namespace RemoteControl
          */
         DELETE_CLASS_DEFAULT_OPERATION(RemoteControlPlugin);
 
+        /**
+         * @brief Returns the stable registration key for this plugin.
+         * @return "RemoteControlPlugin"; this value is not translated.
+         * @note Registration uses this identifier instead of the localized display name.
+         */
         virtual QString id() const override;
 
+        /**
+         * @brief Returns the display metadata for the remote control page tab.
+         * @return Descriptor with the translated label, icon URL, and empty description.
+         */
         virtual Ui::UiDescriptor descriptor() const override;
 
         /**

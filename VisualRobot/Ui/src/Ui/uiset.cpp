@@ -1,6 +1,6 @@
 /**
  * @file uiset.cpp
- * @brief Qt plugin discovery and cleanup of cached QML components.
+ * @brief Qt plugin discovery and cleanup of UI plugins and page components.
  */
 
 #include <QCoreApplication>
@@ -96,6 +96,9 @@ void Ui::UiSet::cleanupPlugin()
 
         CHECK_PTR_CONTINUE(qmlComponent)
 
+        /**
+         * @brief Deletes the plugin-provided component during cleanup.
+         */
         DELETE(qmlComponent);
     }
 

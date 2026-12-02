@@ -18,7 +18,7 @@ namespace Ui
     class Context;
 
     /**
-     * @brief Defines metadata, initialization, page creation, and cleanup for Qt UI plugins.
+     * @brief Defines identity, metadata, initialization, page creation, and cleanup for Qt UI plugins.
      */
     class IApplicationPlugin
     {
@@ -28,8 +28,16 @@ namespace Ui
          */
         DELETE_CLASS_DEFAULT_OPERATION_V(IApplicationPlugin);
 
+        /**
+         * @brief Supplies the stable registry key used to identify the plugin.
+         * @return Identifier that must be unique among loaded UI plugins and must not be translated.
+         */
         virtual QString id() const = 0;
 
+        /**
+         * @brief Supplies the display metadata used to present the plugin in the host UI.
+         * @return Descriptor containing the localized name, icon URL, and description.
+         */
         virtual UiDescriptor descriptor() const = 0;
 
         /**
@@ -40,13 +48,13 @@ namespace Ui
         virtual int initial(const Context *context) = 0;
 
         /**
-         * @brief Creates a page component for caching by the host.
-         * @return Component released by UiSet during cleanup, or nullptr if unavailable.
+         * @brief Creates a page component for the host to expose to QML.
+         * @return Component exposed to QML by the caller and deleted by UiSet during cleanup, or nullptr if unavailable.
          */
         virtual QQmlComponent *qmlComponent() const = 0;
 
         /**
-         * @brief Releases plugin resources before the host deletes cached components.
+         * @brief Releases plugin resources before UiSet deletes the page component.
          * @return Implementation-defined status; UiSet currently ignores this result.
          */
         virtual int cleanup() = 0;

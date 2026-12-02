@@ -56,7 +56,7 @@ namespace UiBase
         /**
          * @brief Allocates a component with the shared engine and marks it as C++ owned.
          * @param[in] url Page URL passed to QQmlComponent.
-         * @return Newly allocated component for the caller to delete, or nullptr if context, engine, or allocation is unavailable.
+         * @return Newly allocated component for the host to delete, or nullptr if context, engine, or allocation is unavailable.
          * @note A non-null result can still contain QML loading errors; component status is not checked.
          */
         QQmlComponent *qmlComponent(const QString &url) const;

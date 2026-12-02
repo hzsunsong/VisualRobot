@@ -29,12 +29,16 @@ bool Application::Application::openDevice(const QString &devicePluginName, Devic
     return m_devicePluginSet->openDevice(std::string(devicePluginName.toLocal8Bit().constData()), deviceId, Device::ConnectType::Network);
 }
 
+/**
+ * @brief Collects descriptor data and page components from the plugin instances returned by UiSet.
+ */
 QList<QVariantMap> Application::Application::applicationPlugins() const
 {
     if (!m_uiSet) return {};
 
     QList<QVariantMap> plugins;
-    QMapIterator<QString, Ui::IApplicationPlugin *> mapItor{m_uiSet->loadPlugin(m_qmlEngine)};
+    const auto applicationPlugins{m_uiSet->loadPlugin(m_qmlEngine)};
+    QMapIterator<QString, Ui::IApplicationPlugin *> mapItor{applicationPlugins};
 
     while (mapItor.hasNext())
     {
@@ -47,6 +51,9 @@ QList<QVariantMap> Application::Application::applicationPlugins() const
         const auto icon{uiDescriptor.icon};
         const auto name{uiDescriptor.name};
         const auto description{uiDescriptor.description};
+        /**
+         * @brief Obtains the page component from the plugin returned by UiSet.
+         */
         const auto qmlComponent{applicationPlugin->qmlComponent()};
 
         CHECK_PTR_CONTINUE(qmlComponent)

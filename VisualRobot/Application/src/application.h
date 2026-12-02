@@ -50,6 +50,10 @@ namespace Application
          */
         Q_INVOKABLE bool openDevice(const QString &devicePluginName, Device::DEVICE_ID deviceId);
 
+        /**
+         * @brief Collects UI plugin display metadata and page components for QML.
+         * @return Maps containing descriptor fields and the page component; plugins without a component are omitted.
+         */
         Q_INVOKABLE QList<QVariantMap> applicationPlugins() const;
     private:
         /**
@@ -61,8 +65,8 @@ namespace Application
          */
         void initialContextProperties();
         /**
-         * @brief Replaces both recorded plugin name lists with the managers' load results.
-         * @note Both managers clean up previous registrations before loading again; cached UI component pointers are invalidated.
+         * @brief Reloads device plugins and records their registration names.
+         * @note The device manager cleans up previous registrations before loading; UI plugins are reloaded on demand by applicationPlugins().
          */
         void loadPlugin();
 
