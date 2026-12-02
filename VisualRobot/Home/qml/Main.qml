@@ -5,6 +5,7 @@
 
 import QtQuick
 import QtQuick.Controls
+import QuickKit 1.0
 import QuickTheme 1.0
 
 Item {
@@ -39,7 +40,7 @@ Item {
 
         anchors {
             fill: parent
-            margins: 12
+            margins: QuickKitDef.dp(12)
         }
 
         /** @brief Keep a zero-based ID in each entry so repeated display labels remain distinguishable. */

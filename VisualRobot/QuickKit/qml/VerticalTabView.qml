@@ -138,15 +138,15 @@ Item {
     ListView {
         id: listView
 
-        implicitWidth: __private.tabBarWidth
-        clip: true
-        interactive: false
-
         /** @brief Scale-driven margins are bound here so resize updates are applied. */
         anchors {
             topMargin: __private.railPaddingTop
             bottomMargin: __private.railPaddingBottom
         }
+
+        implicitWidth: __private.tabBarWidth
+        clip: true
+        interactive: false
 
         model: ListModel {
             id: listModel
@@ -157,8 +157,6 @@ Item {
             implicitHeight: model.isSeparator ? __private.separatorHeight : __private.tabBarHeight
 
             Rectangle {
-                implicitHeight: __private.separatorWidth
-
                 anchors {
                     left: parent.left
                     right: parent.right
@@ -167,6 +165,7 @@ Item {
                     verticalCenter: parent.verticalCenter
                 }
 
+                implicitHeight: __private.separatorWidth
                 visible: !!model.isSeparator
                 color: __private.separatorColor
             }
@@ -409,6 +408,7 @@ Item {
         function normalizeCurrentIndex() : void {
             if (0 === listModel.count) {
                 listView.currentIndex = -1
+
                 return
             }
 
@@ -416,6 +416,7 @@ Item {
 
             if (current < 0 || current >= listModel.count) {
                 listView.currentIndex = __private.findFirstPage(0, listModel.count)
+
                 return
             }
 
@@ -456,16 +457,14 @@ Item {
                     stackLayout.anchors.left = railPanel.right
                     stackLayout.anchors.right = root.right
                 }
-                break
-
+                    break
                 case VerticalTabView.Alignment.Right: {
                     railPanel.anchors.right = root.right
                     listView.anchors.right = root.right
                     stackLayout.anchors.left = root.left
                     stackLayout.anchors.right = railPanel.left
                 }
-                break
-
+                    break
                 default:
                     console.assert(false)
                     break

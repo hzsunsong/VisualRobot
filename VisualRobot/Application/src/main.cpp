@@ -6,10 +6,8 @@
 #include <string>
 #include <QString>
 #include <QtGlobal>
-#include <QDebug>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
-#include "spdlog/spdlog.h"
 #include "cxx/cxx_def.h"
 #include "cxx/logger.h"
 #include "application.h"
@@ -69,12 +67,6 @@ int main(int argc, char *argv[])
      */
     logger_t.initial(APP_NAME, static_cast<int>(spdlog::level::debug));
     qInstallMessageHandler(qtMessageHandler);
-
-    /**
-     * @brief Verifies that Qt debug messages are forwarded to the configured log sinks.
-     */
-    qDebug() << "Qt debug logging is ready";
-
     QGuiApplication app(argc, argv);
 
     QQmlApplicationEngine engine;

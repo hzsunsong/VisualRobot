@@ -152,19 +152,19 @@ QtObject {
         /** @brief Default font family. */
         property string family: "Microsoft YaHei, Segoe UI, sans-serif"
 
-        /** @brief Caption font size in design points. */
+        /** @brief Caption font size in design pixels. */
         property real caption: 8.0
 
-        /** @brief Body font size in design points. */
+        /** @brief Body font size in design pixels. */
         property real body: 9.0
 
-        /** @brief Subtitle font size in design points. */
+        /** @brief Subtitle font size in design pixels. */
         property real subtitle: 10.5
 
-        /** @brief Title font size in design points. */
+        /** @brief Title font size in design pixels. */
         property real title: 12.0
 
-        /** @brief Headline font size in design points. */
+        /** @brief Headline font size in design pixels. */
         property real headline: 15.0
 
         /** @brief Line-height multiplier. */

@@ -94,7 +94,7 @@ Item {
 
             font {
                 family: __private.fontFamily
-                pointSize: __private.fontPointSize
+                pixelSize: __private.fontPixelSize
                 weight: __private.fontWeight
             }
 
@@ -163,8 +163,8 @@ Item {
                                                                    "font.family",
                                                                    "")
 
-        /** @brief Scaled font size resolved from the theme. */
-        readonly property real fontPointSize: QuickKitDef.sp(QuickTheme.styleToken("verticalTabBar.font.pointSize",
+        /** @brief Scaled font size in pixels resolved from the theme. */
+        readonly property real fontPixelSize: QuickKitDef.sp(QuickTheme.styleToken("verticalTabBar.font.pixelSize",
                                                                                    "font.size.body",
                                                                                    9))
 

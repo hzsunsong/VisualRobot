@@ -35,64 +35,6 @@ QtObject {
     /** @brief Name of the current style. */
     property string styleName: "light"
 
-    /**
-     * @brief Registers a theme that can be selected by name through setStyle().
-     * @param[in] name Theme name.
-     * @param[in] theme Theme object.
-     * @return True when registration succeeds, false for invalid arguments.
-     */
-    function registerTheme(name : string, theme : QtObject) : bool {
-        return __private.registerTheme(name, theme)
-    }
-
-    /**
-     * @brief Reads a property by dot-separated path.
-     * @param[in] object Object from which the lookup starts.
-     * @param[in] path Dot-separated property path.
-     * @return The value at the path, or undefined when the path does not exist.
-     */
-    function valueAt(object : var, path : string) : var {
-        return __private.valueAt(object, path)
-    }
-
-    /**
-     * @brief Reads a token from the current theme, falling back when it is missing.
-     * @param[in] path Dot-separated token path in the current theme.
-     * @param[in] fallback Value used when both themes lack the token.
-     * @return The resolved style value.
-     */
-    function themeToken(path : string, fallback : var) : var {
-        return __private.themeToken(path, fallback)
-    }
-
-    /**
-     * @brief Resolves a control style through component override, semantic token, and fallback token.
-     * @param[in] componentPath Component override path, for example button.normal.background.
-     * @param[in] themePath Theme token path, for example palette.controlBackground.
-     * @param[in] fallback Value returned when every theme layer is missing.
-     * @return The resolved style value.
-     */
-    function styleToken(componentPath : string, themePath : string, fallback : var) : var {
-        return __private.styleToken(componentPath, themePath, fallback)
-    }
-
-    /**
-     * @brief Sets the current theme.
-     *
-     * @param[in] style Theme object, registered theme name, or null. Omitting the argument restores the built-in light theme.
-     * @param[in] baseStyle Fallback theme used when the selected theme lacks a token.
-     * @return True when the theme is valid, false otherwise.
-     */
-    function setStyle(style : var, baseStyle : QtObject) : bool {
-        return __private.setStyle(style, baseStyle)
-    }
-
-    /** @brief Registers built-in themes so callers can switch styles by name. */
-    Component.onCompleted: {
-        __private.registerTheme(root.lightStyle.name, root.lightStyle)
-        __private.registerTheme(root.darkStyle.name, root.darkStyle)
-    }
-
     /** @brief Private implementation object holding theme logic. */
     readonly property QtObject __private: QtObject {
         id: privateImplementation
@@ -127,6 +69,7 @@ QtObject {
             let registry = themeRegistry
             registry[name] = theme
             themeRegistry = registry
+
             return true
         }
 
@@ -266,7 +209,66 @@ QtObject {
 
             root.themeStyle = targetStyle
             root.styleName = targetName
+
             return true
         }
+    }
+
+    /**
+     * @brief Registers a theme that can be selected by name through setStyle().
+     * @param[in] name Theme name.
+     * @param[in] theme Theme object.
+     * @return True when registration succeeds, false for invalid arguments.
+     */
+    function registerTheme(name : string, theme : QtObject) : bool {
+        return __private.registerTheme(name, theme)
+    }
+
+    /**
+     * @brief Reads a property by dot-separated path.
+     * @param[in] object Object from which the lookup starts.
+     * @param[in] path Dot-separated property path.
+     * @return The value at the path, or undefined when the path does not exist.
+     */
+    function valueAt(object : var, path : string) : var {
+        return __private.valueAt(object, path)
+    }
+
+    /**
+     * @brief Reads a token from the current theme, falling back when it is missing.
+     * @param[in] path Dot-separated token path in the current theme.
+     * @param[in] fallback Value used when both themes lack the token.
+     * @return The resolved style value.
+     */
+    function themeToken(path : string, fallback : var) : var {
+        return __private.themeToken(path, fallback)
+    }
+
+    /**
+     * @brief Resolves a control style through component override, semantic token, and fallback token.
+     * @param[in] componentPath Component override path, for example button.normal.background.
+     * @param[in] themePath Theme token path, for example palette.controlBackground.
+     * @param[in] fallback Value returned when every theme layer is missing.
+     * @return The resolved style value.
+     */
+    function styleToken(componentPath : string, themePath : string, fallback : var) : var {
+        return __private.styleToken(componentPath, themePath, fallback)
+    }
+
+    /**
+     * @brief Sets the current theme.
+     *
+     * @param[in] style Theme object, registered theme name, or null. Omitting the argument restores the built-in light theme.
+     * @param[in] baseStyle Fallback theme used when the selected theme lacks a token.
+     * @return True when the theme is valid, false otherwise.
+     */
+    function setStyle(style : var, baseStyle : QtObject) : bool {
+        return __private.setStyle(style, baseStyle)
+    }
+
+    /** @brief Registers built-in themes so callers can switch styles by name. */
+    Component.onCompleted: {
+        __private.registerTheme(root.lightStyle.name, root.lightStyle)
+        __private.registerTheme(root.darkStyle.name, root.darkStyle)
     }
 }

@@ -215,7 +215,7 @@ QtObject {
 
         verticalTabBar: {
             font: {
-                pointSize: 11
+                pixelSize: 11
             },
 
             normal: {
