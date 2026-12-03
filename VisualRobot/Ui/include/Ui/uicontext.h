@@ -34,11 +34,12 @@ namespace Ui
         }
 
         /**
-         * @brief Records a borrowed plugin pointer only if its id is not already registered.
+         * @brief Records a borrowed plugin pointer when its id is valid and unused.
          * @param[in] id Registry key.
-         * @param[in] applicationPlugin Pointer stored without ownership or null validation.
+         * @param[in] applicationPlugin Pointer stored without ownership.
+         * @return True when the plugin is registered; false for an empty id, null pointer, or duplicate id.
          */
-        void registerPlugin(const QString &id, const IApplicationPlugin *applicationPlugin) override;
+        bool registerPlugin(const QString &id, const IApplicationPlugin *applicationPlugin) override;
 
         /**
          * @brief Removes the id entry if present without deleting its plugin.

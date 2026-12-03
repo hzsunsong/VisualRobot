@@ -1,6 +1,6 @@
 /**
  * @file applicationplugin.cpp
- * @brief Creation of C++-owned QML components using the shared engine.
+ * @brief Cached creation of C++-owned QML components using the shared engine.
  */
 
 #include <QQmlEngine>
@@ -17,14 +17,16 @@ QQmlComponent *UiBase::ApplicationPlugin::qmlComponent(const QString &url) const
 
     CHECK_PTR_RETURN_VALUE(qmlEngine, nullptr)
 
-    const auto qmlComponent{new(std::nothrow) QQmlComponent{qmlEngine, url}};
+    if (m_qmlComponent) return m_qmlComponent.get();
 
-    CHECK_PTR_RETURN_VALUE(qmlComponent, nullptr)
+    m_qmlComponent.reset(new(std::nothrow) QQmlComponent{qmlEngine, url});
+
+    CHECK_PTR_RETURN_VALUE(m_qmlComponent, nullptr)
 
     /**
-     * @brief Keeps deletion under C++ host control instead of QML garbage collection.
+     * @brief Keeps deletion under the plugin instance instead of QML garbage collection.
      */
-    QQmlEngine::setObjectOwnership(qmlComponent, QJSEngine::CppOwnership);
+    QQmlEngine::setObjectOwnership(m_qmlComponent.get(), QJSEngine::CppOwnership);
 
-    return qmlComponent;
+    return m_qmlComponent.get();
 }

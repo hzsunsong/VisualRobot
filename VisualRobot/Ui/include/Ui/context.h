@@ -44,8 +44,9 @@ namespace Ui
          * @brief Registers a plugin under a lookup id.
          * @param[in] id Registry key.
          * @param[in] applicationPlugin Borrowed plugin pointer; registration does not transfer ownership.
+         * @return True when the plugin is registered; false for an empty id, null pointer, or duplicate id.
          */
-        virtual void registerPlugin(const QString &id, const IApplicationPlugin *applicationPlugin) = 0;
+        virtual bool registerPlugin(const QString &id, const IApplicationPlugin *applicationPlugin) = 0;
 
         /**
          * @brief Removes a plugin registration without destroying the plugin.

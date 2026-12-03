@@ -46,8 +46,8 @@ namespace Home
         virtual int initial(const Ui::Context *context) override;
 
         /**
-         * @brief Creates the home page from qrc:/Home/qml/Main.qml using the shared engine.
-         * @return New C++-owned component for the host to delete, or nullptr if unavailable.
+         * @brief Returns the cached home page created from qrc:/Home/qml/Main.qml using the shared engine.
+         * @return Plugin-owned component shared with the host, or nullptr if unavailable.
          * @note Component loading status is not checked.
          */
         virtual QQmlComponent *qmlComponent() const override;

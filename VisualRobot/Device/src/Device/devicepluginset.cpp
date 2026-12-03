@@ -4,10 +4,12 @@
  */
 
 #include <algorithm>
+#include <memory>
 #include "cxx/cxx_kit.h"
 #include "cxx/logger.h"
-#include "Device/endpoint.h"
-#include "Device/device.h"
+#include "device_def.h"
+#include "endpoint.h"
+#include "device.h"
 #include "devicepluginset.h"
 #include "ideviceplugin.h"
 #include "deviceset.h"
@@ -15,6 +17,23 @@
 namespace
 {
     static constexpr auto PLUGIN_DIR{"plugins/device"};
+
+    /**
+     * @brief Destroys a temporary device set and finalizes an initialized plugin.
+     * @param[in,out] deviceSet Device set owned by the current load attempt; may be empty.
+     * @param[in,out] devicePlugin Initialized plugin whose cleanup hook must run before deletion.
+     */
+    void finalizeInitializedPlugin(std::unique_ptr<Device::DeviceSet> &deviceSet,
+                                   Device::IDevicePlugin *devicePlugin)
+    {
+        deviceSet.reset();
+
+        if (static_cast<int>(::Device::ErrorCode::NoError) != devicePlugin->cleanup())
+        {
+            cxx::logger::error("cleanup the unregistered device plugin failed.devicePlugin:{}",
+                               reinterpret_cast<std::uintptr_t>(devicePlugin));
+        }
+    }
 }
 
 Device::DevicePluginSet::~DevicePluginSet()
@@ -44,7 +63,10 @@ cxx::string_list<> Device::DevicePluginSet::loadPlugin()
             continue;
         }
 
-        const auto devicePlugin{provider->create()};
+        /**
+         * @brief Keeps the created plugin owned until both registrations succeed.
+         */
+        std::unique_ptr<IDevicePlugin> devicePlugin{provider->create()};
 
         if (!devicePlugin)
         {
@@ -57,34 +79,70 @@ cxx::string_list<> Device::DevicePluginSet::loadPlugin()
 
         if (id.empty())
         {
-            cxx::logger::error("the device plugin id is empty.devicePlugin:{}", reinterpret_cast<std::uintptr_t>(devicePlugin));
+            cxx::logger::error("the device plugin id is empty.devicePlugin:{}",
+                               reinterpret_cast<std::uintptr_t>(devicePlugin.get()));
+
+            continue;
+        }
+
+        if (m_devicePlugins.cend() != m_devicePlugins.find(id)
+            || m_deviceSets.cend() != m_deviceSets.find(id))
+        {
+            cxx::logger::error("the device plugin id is duplicated.id:{}", id);
+
+            continue;
+        }
+
+        if (static_cast<int>(::Device::ErrorCode::NoError) != devicePlugin->initial())
+        {
+            cxx::logger::error("initial the device plugin failed.devicePlugin:{}",
+                               reinterpret_cast<std::uintptr_t>(devicePlugin.get()));
 
             continue;
         }
 
         /**
-         * @brief Records the id before initialization, so the result is not a list of registered plugins.
+         * @brief Keeps the created device set owned until both registrations succeed.
          */
-        devicePluginIds.emplace_back(id);
-
-        if (0 != devicePlugin->initial())
-        {
-            cxx::logger::error("initial the device plugin failed.devicePlugin:{}", reinterpret_cast<std::uintptr_t>(devicePlugin));
-
-            continue;
-        }
-
-        const auto deviceSet{devicePlugin->createDeviceSet()};
+        std::unique_ptr<DeviceSet> deviceSet{devicePlugin->createDeviceSet()};
 
         if (!deviceSet)
         {
-            cxx::logger::error("create the device set failed.devicePlugin:{}", reinterpret_cast<std::uintptr_t>(devicePlugin));
+            cxx::logger::error("create the device set failed.devicePlugin:{}",
+                               reinterpret_cast<std::uintptr_t>(devicePlugin.get()));
+            finalizeInitializedPlugin(deviceSet, devicePlugin.get());
 
             continue;
         }
 
-        m_devicePlugins.emplace(id, devicePlugin);
-        m_deviceSets.emplace(id, deviceSet);
+        const auto pluginInsertResult{m_devicePlugins.emplace(id, devicePlugin.get())};
+
+        if (!pluginInsertResult.second)
+        {
+            cxx::logger::error("register the device plugin failed.id:{}", id);
+            finalizeInitializedPlugin(deviceSet, devicePlugin.get());
+
+            continue;
+        }
+
+        const auto setInsertResult{m_deviceSets.emplace(id, deviceSet.get())};
+
+        if (!setInsertResult.second)
+        {
+            cxx::logger::error("register the device set failed.id:{}", id);
+            m_devicePlugins.erase(pluginInsertResult.first);
+            finalizeInitializedPlugin(deviceSet, devicePlugin.get());
+
+            continue;
+        }
+
+        devicePlugin.release();
+        deviceSet.release();
+
+        /**
+         * @brief Records only ids whose plugin and device set were registered successfully.
+         */
+        devicePluginIds.emplace_back(id);
     }
 
     return devicePluginIds;
@@ -135,23 +193,23 @@ void Device::DevicePluginSet::cleanup()
 
 void Device::DevicePluginSet::cleanupPlugin()
 {
-    std::for_each(m_devicePlugins.cbegin(), m_devicePlugins.cend(), [=](const auto &itor){
-        IDevicePlugin *devicePlugin{itor.second};
-        CHECK_PTR_RETURN(devicePlugin)
-
-        if (0 != devicePlugin->cleanup())
-        {
-            cxx::logger::error("cleanup the device plugin failed.devicePlugin:{}", reinterpret_cast<std::uintptr_t>(devicePlugin));
-        }
-
-        DELETE(devicePlugin);
-    });
-
     std::for_each(m_deviceSets.cbegin(), m_deviceSets.cend(), [=](const auto &itor){
         DeviceSet *deviceSet{itor.second};
         CHECK_PTR_RETURN(deviceSet)
 
         DELETE(deviceSet);
+    });
+
+    std::for_each(m_devicePlugins.cbegin(), m_devicePlugins.cend(), [=](const auto &itor){
+        IDevicePlugin *devicePlugin{itor.second};
+        CHECK_PTR_RETURN(devicePlugin)
+
+        if (static_cast<int>(::Device::ErrorCode::NoError) != devicePlugin->cleanup())
+        {
+            cxx::logger::error("cleanup the device plugin failed.devicePlugin:{}", reinterpret_cast<std::uintptr_t>(devicePlugin));
+        }
+
+        DELETE(devicePlugin);
     });
 
     /**

@@ -19,6 +19,7 @@ namespace Ui
 
     /**
      * @brief Defines identity, metadata, initialization, page creation, and cleanup for Qt UI plugins.
+     * @note A plugin instance is owned by Qt. Resources acquired by its constructor must be released by its destructor.
      */
     class IApplicationPlugin
     {
@@ -43,19 +44,21 @@ namespace Ui
         /**
          * @brief Initializes the plugin with its shared context.
          * @param[in] context Borrowed host context used to access the QML engine.
-         * @return Implementation-defined status; UiSet currently ignores this result.
+         * @return Zero on success; any other value requires the plugin to release resources acquired during this call.
+         * @note A failed initial() is not followed by cleanup(); the host unloads the plugin instance.
          */
         virtual int initial(const Context *context) = 0;
 
         /**
          * @brief Creates a page component for the host to expose to QML.
-         * @return Component exposed to QML by the caller and deleted by UiSet during cleanup, or nullptr if unavailable.
+         * @return Shared component owned by the plugin and released when the plugin is unloaded, or nullptr if unavailable.
          */
         virtual QQmlComponent *qmlComponent() const = 0;
 
         /**
-         * @brief Releases plugin resources before UiSet deletes the page component.
-         * @return Implementation-defined status; UiSet currently ignores this result.
+         * @brief Releases plugin resources before the plugin is unloaded.
+         * @return Zero on success, or another value logged by UiSet.
+         * @note Called once per successful registration after initial() succeeds.
          */
         virtual int cleanup() = 0;
     };

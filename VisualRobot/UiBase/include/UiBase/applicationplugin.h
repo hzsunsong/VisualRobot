@@ -6,6 +6,7 @@
 #ifndef APPLICATIONPLUGIN_H
 #define APPLICATIONPLUGIN_H
 #include <QObject>
+#include <QQmlComponent>
 #include "cxx/cxx_def.h"
 #include "Ui/iapplicationplugin.h"
 #include "uibase_export.h"
@@ -54,9 +55,9 @@ namespace UiBase
         }
 
         /**
-         * @brief Allocates a component with the shared engine and marks it as C++ owned.
+         * @brief Returns the cached component created with the shared engine.
          * @param[in] url Page URL passed to QQmlComponent.
-         * @return Newly allocated component for the host to delete, or nullptr if context, engine, or allocation is unavailable.
+         * @return Plugin-owned component shared with the host, or nullptr if context, engine, or allocation is unavailable.
          * @note A non-null result can still contain QML loading errors; component status is not checked.
          */
         QQmlComponent *qmlComponent(const QString &url) const;
@@ -65,6 +66,7 @@ namespace UiBase
          * @brief Borrows host state; the host must keep it alive while the plugin uses it.
          */
         Ui::Context *m_context{nullptr};
+        mutable std::unique_ptr<QQmlComponent> m_qmlComponent;
     };
 }
 

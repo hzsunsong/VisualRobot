@@ -44,8 +44,8 @@ namespace RemoteControl
         virtual int initial(const Ui::Context *context) override;
 
         /**
-         * @brief Creates the page from qrc:/RemoteControl/qml/Main.qml.
-         * @return New C++-owned component for the host to delete, or nullptr if unavailable.
+         * @brief Returns the cached page created from qrc:/RemoteControl/qml/Main.qml.
+         * @return Plugin-owned component shared with the host, or nullptr if unavailable.
          * @note Component loading status is not checked.
          */
         virtual QQmlComponent *qmlComponent() const override;

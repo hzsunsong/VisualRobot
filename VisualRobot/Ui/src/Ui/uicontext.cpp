@@ -5,11 +5,15 @@
 
 #include "uicontext.h"
 
-void Ui::UiContext::registerPlugin(const QString &id, const IApplicationPlugin *applicationPlugin)
+bool Ui::UiContext::registerPlugin(const QString &id, const IApplicationPlugin *applicationPlugin)
 {
-    if (m_applicationPlugins.contains(id)) return;
+    if (id.isEmpty() || !applicationPlugin) return false;
+
+    if (m_applicationPlugins.contains(id)) return false;
 
     m_applicationPlugins.insert(id, const_cast<IApplicationPlugin *>(applicationPlugin));
+
+    return true;
 }
 
 void Ui::UiContext::unregisterPlugin(const QString &id)

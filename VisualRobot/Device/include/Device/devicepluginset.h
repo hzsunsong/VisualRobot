@@ -52,8 +52,7 @@ namespace Device
 
         /**
          * @brief Loads providers recursively from plugins/device and initializes their plugins.
-         * @return Non-empty plugin ids encountered before initialization and device set creation.
-         * The list can therefore include plugins that were not successfully registered.
+         * @return Ids of plugins whose plugin and device set were registered successfully.
          * @note Previous registered objects are cleaned up and their libraries unloaded before loading.
          */
         cxx::string_list<> loadPlugin();
@@ -69,14 +68,14 @@ namespace Device
         bool openDevice(const std::string &devicePluginId, ::Device::DEVICE_ID deviceId, ConnectType connectType);
     private:
         /**
-         * @brief Calls plugin cleanup, deletes registered objects, and unloads all plugin libraries.
-         * @note Pointer maps are cleared after their registered objects are deleted.
+         * @brief Destroys registered device sets, finalizes and deletes plugin instances, unloads libraries, and clears both maps.
+         * @note Device sets are deleted before plugin cleanup and deletion.
          */
         void cleanup();
 
         /**
-         * @brief Calls plugin cleanup hooks, deletes plugin instances and device sets, unloads libraries, and clears both maps.
-         * @note Plugin objects are deleted before device sets; cleanup hook failures are logged.
+         * @brief Destroys registered device sets, calls plugin cleanup hooks, deletes plugin instances, unloads libraries, and clears both maps.
+         * @note Device sets are deleted before plugin cleanup and deletion; cleanup hook failures are logged.
          */
         void cleanupPlugin();
 

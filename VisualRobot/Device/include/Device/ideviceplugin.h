@@ -14,6 +14,8 @@ namespace Device
 
     /**
      * @brief Defines the lifecycle and device factory interface for Pluma plugins.
+     * @note A plugin instance is created by its provider and transferred to the host.
+     * Resources acquired by the constructor must be released by the destructor.
      */
     class IDevicePlugin
     {
@@ -31,7 +33,8 @@ namespace Device
 
         /**
          * @brief Initializes plugin resources before creating its device set.
-         * @return Zero on success; any nonzero value causes the loader to skip registration.
+         * @return Zero on success; any nonzero value requires the plugin to release resources acquired during this call.
+         * @note A failed initial() is not followed by cleanup(); the host deletes the plugin instance.
          */
         virtual int initial() = 0;
 
@@ -44,7 +47,8 @@ namespace Device
         /**
          * @brief Releases plugin resources before the plugin is deleted and unloaded.
          * @return Zero on success, or a nonzero status logged by the plugin manager.
-         * @note The plugin manager releases the device set separately.
+         * @note Called exactly once for each plugin whose initial() succeeded, after its device set has been destroyed, either when a later loading or registration step fails or during final cleanup.
+         * @note The plugin object remains valid during this call; the host releases the device set and it must not be accessed here.
          */
         virtual int cleanup() = 0;
     };

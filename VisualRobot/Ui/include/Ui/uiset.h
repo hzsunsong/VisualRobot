@@ -22,7 +22,7 @@ namespace Ui
 
     /**
      * @brief Loads Qt UI plugins and exposes their plugin instances by id.
-     * @note Plugin instances are managed by Qt; this class calls cleanup hooks and deletes the returned page components.
+     * @note Plugin instances are managed by Qt; this class calls cleanup hooks for registered plugins and unloads rejected instances.
      */
     class UI_EXPORT UiSet : public QObject
     {
@@ -47,7 +47,7 @@ namespace Ui
          * @param[in] qmlEngine Borrowed engine supplied to the shared context.
          * @return Plugins keyed by their identifiers.
          * @details Callers obtain page components from the returned plugin instances.
-         * @note Initialization results are not checked; duplicate identifiers overwrite registration entries.
+         * @note Plugins with invalid ids, failed initialization, or duplicate ids are rejected and unloaded.
          */
         QMap<QString, IApplicationPlugin *> loadPlugin(const QQmlEngine *qmlEngine);
     private:
@@ -56,7 +56,7 @@ namespace Ui
          */
         void cleanup();
         /**
-         * @brief Unregisters plugins, calls their cleanup hooks, deletes their page components, and clears registrations.
+         * @brief Unregisters plugins, calls their cleanup hooks once, and clears registrations.
          * @note Plugin instances are not deleted or unloaded here.
          */
         void cleanupPlugin();
