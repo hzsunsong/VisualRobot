@@ -71,6 +71,9 @@ ApplicationWindow {
 
         /** @brief Loads application plugin pages into the navigation view. */
         function loadApplicationPlugins() : void {
+            tabView.clear()
+            $app.loadApplicationPlugins()
+
             const applicationPlugins = $app.applicationPlugins()
             let loadedPluginCount = 0
 

@@ -48,7 +48,7 @@ namespace Home
         /**
          * @brief Returns the cached home page created from qrc:/Home/qml/Main.qml using the shared engine.
          * @return Plugin-owned component shared with the host, or nullptr if unavailable.
-         * @note Component loading status is not checked.
+         * @note Component loading status is checked by the shared base implementation.
          */
         virtual QQmlComponent *qmlComponent() const override;
 

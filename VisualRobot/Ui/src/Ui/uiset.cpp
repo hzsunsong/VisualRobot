@@ -144,6 +144,11 @@ QMap<QString, Ui::IApplicationPlugin *> Ui::UiSet::loadPlugin(const QQmlEngine *
     return m_applicationPlugins;
 }
 
+QMap<QString, Ui::IApplicationPlugin *> Ui::UiSet::applicationPlugins() const
+{
+    return m_applicationPlugins;
+}
+
 void Ui::UiSet::cleanup()
 {
     cleanupPlugin();

@@ -57,8 +57,8 @@ namespace UiBase
         /**
          * @brief Returns the cached component created with the shared engine.
          * @param[in] url Page URL passed to QQmlComponent.
-         * @return Plugin-owned component shared with the host, or nullptr if context, engine, or allocation is unavailable.
-         * @note A non-null result can still contain QML loading errors; component status is not checked.
+         * @return Plugin-owned component shared with the host, or nullptr if context, engine, allocation, or QML loading fails.
+         * @note A non-null result has QQmlComponent::Ready status; loading errors are logged and return nullptr.
          */
         QQmlComponent *qmlComponent(const QString &url) const;
     private:

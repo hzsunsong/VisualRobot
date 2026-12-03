@@ -58,7 +58,7 @@ namespace DeviceBase
         Device::Device *createDevice(Device::DEVICE_ID deviceId) override;
     private:
         /**
-         * @brief Deletes cached device objects during destruction.
+         * @brief Closes and deletes cached device objects during destruction.
          * @note Cache entries are not erased; this method must not be used for repeated cleanup.
          */
         void cleanup();

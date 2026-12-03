@@ -58,7 +58,7 @@ namespace Ui
         /**
          * @brief Releases plugin resources before the plugin is unloaded.
          * @return Zero on success, or another value logged by UiSet.
-         * @note Called once per successful registration after initial() succeeds.
+         * @note Called once for each plugin whose initial() succeeds, either when a later loading or registration step fails or during final cleanup.
          */
         virtual int cleanup() = 0;
     };

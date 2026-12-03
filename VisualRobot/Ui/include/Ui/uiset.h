@@ -50,6 +50,11 @@ namespace Ui
          * @note Plugins with invalid ids, failed initialization, or duplicate ids are rejected and unloaded.
          */
         QMap<QString, IApplicationPlugin *> loadPlugin(const QQmlEngine *qmlEngine);
+        /**
+         * @brief Returns the plugins registered by the latest load operation.
+         * @return Plugins keyed by their identifiers.
+         */
+        QMap<QString, IApplicationPlugin *> applicationPlugins() const;
     private:
         /**
          * @brief Delegates final resource release to cleanupPlugin().

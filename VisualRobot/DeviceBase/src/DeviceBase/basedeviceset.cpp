@@ -4,6 +4,7 @@
  */
 
 #include <algorithm>
+#include "cxx/logger.h"
 #include "basedeviceset.h"
 #include "basedevice.h"
 
@@ -36,7 +37,7 @@ Device::Device *DeviceBase::BaseDeviceSet::createDevice(Device::DEVICE_ID device
 }
 
 /**
- * @brief Deletes each cached device during destruction; entries are not erased for reuse.
+ * @brief Closes and deletes each cached device during destruction; entries are not erased for reuse.
  */
 void DeviceBase::BaseDeviceSet::cleanup()
 {
@@ -44,6 +45,11 @@ void DeviceBase::BaseDeviceSet::cleanup()
         auto device{itor.second};
 
         CHECK_PTR_RETURN(device)
+
+        if (static_cast<int>(::Device::ErrorCode::NoError) != device->close())
+        {
+            cxx::logger::error("close the device failed.id:{}", device->id());
+        }
 
         DELETE(device);
     });

@@ -22,11 +22,27 @@ Application::Application::Application(QQmlEngine *qmlEngine, QObject *parent)
     initial();
 }
 
+Application::Application::~Application()
+{
+    if (!m_qmlEngine) return;
+
+    const auto rootContext{m_qmlEngine->rootContext()};
+
+    if (rootContext) rootContext->setContextProperty("$app", nullptr);
+}
+
 bool Application::Application::openDevice(const QString &devicePluginId, Device::DEVICE_ID deviceId)
 {
     CHECK_PTR_RETURN_FALSE(m_devicePluginSet)
 
     return m_devicePluginSet->openDevice(std::string(devicePluginId.toLocal8Bit().constData()), deviceId, Device::ConnectType::Network);
+}
+
+void Application::Application::loadApplicationPlugins()
+{
+    if (!m_uiSet) return;
+
+    m_uiSet->loadPlugin(m_qmlEngine);
 }
 
 /**
@@ -37,7 +53,7 @@ QList<QVariantMap> Application::Application::applicationPlugins() const
     if (!m_uiSet) return {};
 
     QList<QVariantMap> plugins;
-    const auto applicationPlugins{m_uiSet->loadPlugin(m_qmlEngine)};
+    const auto applicationPlugins{m_uiSet->applicationPlugins()};
     QMapIterator<QString, Ui::IApplicationPlugin *> mapItor{applicationPlugins};
 
     while (mapItor.hasNext())

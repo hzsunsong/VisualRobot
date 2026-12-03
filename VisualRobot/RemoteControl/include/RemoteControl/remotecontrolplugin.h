@@ -46,7 +46,7 @@ namespace RemoteControl
         /**
          * @brief Returns the cached page created from qrc:/RemoteControl/qml/Main.qml.
          * @return Plugin-owned component shared with the host, or nullptr if unavailable.
-         * @note Component loading status is not checked.
+         * @note Component loading status is checked by the shared base implementation.
          */
         virtual QQmlComponent *qmlComponent() const override;
 

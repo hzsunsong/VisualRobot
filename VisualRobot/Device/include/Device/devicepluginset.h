@@ -54,6 +54,7 @@ namespace Device
          * @brief Loads providers recursively from plugins/device and initializes their plugins.
          * @return Ids of plugins whose plugin and device set were registered successfully.
          * @note Previous registered objects are cleaned up and their libraries unloaded before loading.
+         * @note Rejected plugin objects are destroyed immediately; their libraries remain loaded until the next cleanup or destruction.
          */
         cxx::string_list<> loadPlugin();
         /**

@@ -23,6 +23,15 @@ QQmlComponent *UiBase::ApplicationPlugin::qmlComponent(const QString &url) const
 
     CHECK_PTR_RETURN_VALUE(m_qmlComponent, nullptr)
 
+    if (QQmlComponent::Ready != m_qmlComponent->status())
+    {
+        qWarning() << Q_FUNC_INFO << "load the qml component failed.url:" << url
+                   << ", error:" << m_qmlComponent->errorString();
+        m_qmlComponent.reset();
+
+        return nullptr;
+    }
+
     /**
      * @brief Keeps deletion under the plugin instance instead of QML garbage collection.
      */

@@ -36,11 +36,16 @@ namespace Application
         Q_OBJECT
     public:
         /**
-         * @brief Registers the QML context object and loads device and UI plugins.
+         * @brief Registers the QML context object and loads device plugins; UI plugins are loaded on demand.
          * @param[in] qmlEngine The borrowed engine used to register the $app context property.
          * @param[in] parent The QObject parent controlling this object's Qt ownership.
          */
         explicit Application(QQmlEngine *qmlEngine, QObject *parent = nullptr);
+
+        /**
+         * @brief Clears the QML context property before owned resources are destroyed.
+         */
+        ~Application() override;
 
         /**
          * @brief Opens a device through its plugin using the network transport.
@@ -51,13 +56,20 @@ namespace Application
         Q_INVOKABLE bool openDevice(const QString &devicePluginId, Device::DEVICE_ID deviceId);
 
         /**
+         * @brief Reloads UI plugins and their page components.
+         * @note Callers must release existing QML page references before invoking this method.
+         */
+        Q_INVOKABLE void loadApplicationPlugins();
+
+        /**
          * @brief Collects UI plugin display metadata and page components for QML.
          * @return Maps containing descriptor fields and the page component; plugins without a component are omitted.
+         * @note This method returns the current snapshot without reloading plugins.
          */
         Q_INVOKABLE QList<QVariantMap> applicationPlugins() const;
     private:
         /**
-         * @brief Registers context properties before loading device and UI plugins.
+         * @brief Registers context properties before loading device plugins.
          */
         void initial();
         /**
@@ -66,7 +78,7 @@ namespace Application
         void initialContextProperties();
         /**
          * @brief Reloads device plugins and records their registration ids.
-         * @note The device manager cleans up previous registrations before loading; UI plugins are reloaded on demand by applicationPlugins().
+         * @note The device manager cleans up previous registrations before loading; UI plugins are loaded on demand by loadApplicationPlugins().
          */
         void loadPlugin();
 

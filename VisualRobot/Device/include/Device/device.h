@@ -69,6 +69,7 @@ namespace Device
         /**
          * @brief Closes the device and releases its connection resources.
          * @return Zero on success, or an implementation-defined error code.
+         * @note The owning device set calls close() before destroying the device.
          */
         virtual int close() = 0;
     };
