@@ -1,6 +1,11 @@
 /**
  * @file ThemeBase.qml
- * @brief Base design tokens from which semantic theme tokens are derived.
+ * @brief Shared base tokens from which semantic theme tokens are derived.
+ *
+ * This file only holds theme-agnostic values such as the neutral color ramp,
+ * typography, and layout scales. Theme-specific color families (accent ramp,
+ * status colors, selection colors) and theme-specific effect values live in
+ * the individual style files, so adding a new theme never grows this file.
  */
 
 import QtQuick
@@ -9,35 +14,11 @@ QtObject {
     id: root
 
     /**
-     * @brief Raw color values that semantic themes map to specific purposes.
+     * @brief Shared color values that semantic themes map to specific purposes.
      */
     property QtObject color: QtObject {
         /** @brief Fully transparent color. */
         property color transparent: "transparent"
-
-        /** @brief Primary color at 50 percent intensity. */
-        property color primary50: "#EFF6FF"
-
-        /** @brief Primary color at 100 percent intensity. */
-        property color primary100: "#DBEAFE"
-
-        /** @brief Primary color at 500 percent intensity. */
-        property color primary500: "#2F6FEB"
-
-        /** @brief Primary color at 600 percent intensity. */
-        property color primary600: "#255BCA"
-
-        /** @brief Primary color at 700 percent intensity. */
-        property color primary700: "#1D4AA6"
-
-        /** @brief Dark-theme primary color at 300 percent intensity. */
-        property color primaryDark300: "#6AA1FF"
-
-        /** @brief Dark-theme primary color at 500 percent intensity. */
-        property color primaryDark500: "#4C8DFF"
-
-        /** @brief Dark-theme primary color at 600 percent intensity. */
-        property color primaryDark600: "#3677DB"
 
         /** @brief Neutral color at 0 percent intensity. */
         property color neutral0: "#FFFFFF"
@@ -98,51 +79,6 @@ QtObject {
 
         /** @brief Neutral color used for pressed states. */
         property color neutralPressed: "#ECF0F5"
-
-        /** @brief Focus ring color for light themes. */
-        property color focusLight: "#80A7E8"
-
-        /** @brief Focus ring color for dark themes. */
-        property color focusDark: "#6AA1FF"
-
-        /** @brief Selection background color for light themes. */
-        property color selectionLightBackground: "#D9E7FF"
-
-        /** @brief Selection foreground color for light themes. */
-        property color selectionLightForeground: "#1F3F7A"
-
-        /** @brief Selection background color for dark themes. */
-        property color selectionDarkBackground: "#355085"
-
-        /** @brief Success color for light themes. */
-        property color successLight: "#2E7D32"
-
-        /** @brief Success color for dark themes. */
-        property color successDark: "#66BB6A"
-
-        /** @brief Warning color for light themes. */
-        property color warningLight: "#F9A825"
-
-        /** @brief Warning color for dark themes. */
-        property color warningDark: "#FFCA28"
-
-        /** @brief Danger color for light themes. */
-        property color dangerLight: "#D32F2F"
-
-        /** @brief Danger color for dark themes. */
-        property color dangerDark: "#EF5350"
-
-        /** @brief Information color for light themes. */
-        property color infoLight: "#1976D2"
-
-        /** @brief Information color for dark themes. */
-        property color infoDark: "#42A5F5"
-
-        /** @brief Shadow color for light themes. */
-        property color shadowLight: "#33000000"
-
-        /** @brief Shadow color for dark themes. */
-        property color shadowDark: "#66000000"
     }
 
     /**
@@ -223,26 +159,14 @@ QtObject {
     }
 
     /**
-     * @brief Base values for opacity and animation effects.
+     * @brief Base values for animation effects shared by every theme.
      */
     property QtObject effect: QtObject {
-        /** @brief Disabled opacity for light themes. */
-        property real disabledLight: 0.45
-
-        /** @brief Disabled opacity for dark themes. */
-        property real disabledDark: 0.4
-
         /** @brief Duration of fast animations. */
         property int durationFast: 100
 
         /** @brief Duration of normal animations. */
         property int durationNormal: 200
-
-        /** @brief Shadow radius for light themes. */
-        property real shadowRadiusLight: 4.0
-
-        /** @brief Shadow radius for dark themes. */
-        property real shadowRadiusDark: 6.0
 
         /** @brief Vertical shadow offset. */
         property real shadowOffsetY: 2.0

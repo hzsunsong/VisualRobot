@@ -125,17 +125,14 @@ Item {
 
         /** @brief Background color of direction buttons. */
         readonly property color buttonBackground: QuickTheme.styleToken("button.background",
-                                                                        "palette.controlBackground",
-                                                                        "#FFFFFF")
+                                                                        "palette.controlBackground")
 
         /** @brief Foreground color of direction buttons. */
         readonly property color buttonForeground: QuickTheme.styleToken("button.foreground",
-                                                                        "palette.controlForeground",
-                                                                        "#242424")
+                                                                        "palette.controlForeground")
 
         /** @brief Foreground color of status text. */
         readonly property color textForeground: QuickTheme.styleToken("text.foreground",
-                                                                      "palette.surfaceForeground",
-                                                                      "#242424")
+                                                                      "palette.surfaceForeground")
     }
 }

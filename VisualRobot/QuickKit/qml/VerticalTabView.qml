@@ -240,18 +240,15 @@ Item {
 
         /** @brief Background color of the navigation rail. */
         readonly property color railBackgroundColor: QuickTheme.styleToken("verticalTabView.background",
-                                                                           "palette.controlBackground",
-                                                                           "#0C131D")
+                                                                           "palette.controlBackground")
 
         /** @brief Color of the rail border line. */
         readonly property color railBorderColor: QuickTheme.styleToken("verticalTabView.border",
-                                                                       "palette.controlBorder",
-                                                                       "#263646")
+                                                                       "palette.controlBorder")
 
         /** @brief Color of separator lines. */
         readonly property color separatorColor: QuickTheme.styleToken("verticalTabView.separator",
-                                                                      "palette.divider",
-                                                                      "#1F94A4B8")
+                                                                      "palette.divider")
 
         /**
          * @brief Implements appending a page tab to the end of the rail.

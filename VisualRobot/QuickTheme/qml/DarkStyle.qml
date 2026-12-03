@@ -1,6 +1,10 @@
 /**
  * @file DarkStyle.qml
  * @brief Semantic token set for the built-in dark theme.
+ *
+ * Theme-specific color families (hue, status, selection) are declared in this
+ * file so that adding a new theme never grows the shared ThemeBase; the base
+ * only keeps theme-agnostic ramps such as the neutral scale.
  */
 
 import QtQuick
@@ -13,6 +17,48 @@ QtObject {
 
     /** @brief Theme name used for registration and selection. */
     property string name: "dark"
+
+    /**
+     * @brief Accent color family ramp for this theme.
+     */
+    property QtObject hue: QtObject {
+        /** @brief Accent color at 300 percent intensity, tuned for dark surfaces. */
+        property color c300: "#6AA1FF"
+
+        /** @brief Accent color at 500 percent intensity, tuned for dark surfaces. */
+        property color c500: "#4C8DFF"
+
+        /** @brief Accent color at 600 percent intensity, tuned for dark surfaces. */
+        property color c600: "#3677DB"
+    }
+
+    /**
+     * @brief Status color family for this theme.
+     */
+    property QtObject status: QtObject {
+        /** @brief Color used for positive states. */
+        property color success: "#66BB6A"
+
+        /** @brief Color used for warning states. */
+        property color warning: "#FFCA28"
+
+        /** @brief Color used for negative states. */
+        property color danger: "#EF5350"
+
+        /** @brief Color used for informational states. */
+        property color info: "#42A5F5"
+    }
+
+    /**
+     * @brief Selection color family for this theme.
+     */
+    property QtObject selection: QtObject {
+        /** @brief Background color of selected items. */
+        property color background: "#355085"
+
+        /** @brief Foreground color of selected items. */
+        property color foreground: root.base.color.neutral0
+    }
 
     /**
      * @brief Semantic color set referenced by controls by default.
@@ -52,16 +98,16 @@ QtObject {
         property color controlBorder: root.base.color.neutral600
 
         /** @brief Border color of focused controls. */
-        property color controlBorderFocused: root.base.color.primaryDark500
+        property color controlBorderFocused: root.hue.c500
 
         /** @brief Primary accent color. */
-        property color accent: root.base.color.primaryDark500
+        property color accent: root.hue.c500
 
         /** @brief Accent color on hover. */
-        property color accentHovered: root.base.color.primaryDark300
+        property color accentHovered: root.hue.c300
 
         /** @brief Accent color when pressed. */
-        property color accentPressed: root.base.color.primaryDark600
+        property color accentPressed: root.hue.c600
 
         /** @brief Foreground color placed on accent surfaces. */
         property color accentForeground: root.base.color.neutral0
@@ -76,28 +122,28 @@ QtObject {
         property color placeholderForeground: root.base.color.neutral450
 
         /** @brief Color of the focus ring. */
-        property color focusRing: root.base.color.focusDark
+        property color focusRing: root.hue.c300
 
         /** @brief Background color of selected items. */
-        property color selectionBackground: root.base.color.selectionDarkBackground
+        property color selectionBackground: root.selection.background
 
         /** @brief Foreground color of selected items. */
-        property color selectionForeground: root.base.color.neutral0
+        property color selectionForeground: root.selection.foreground
 
         /** @brief Color of divider lines. */
         property color divider: root.base.color.neutral600
 
         /** @brief Color used for negative states. */
-        property color negative: root.base.color.dangerDark
+        property color negative: root.status.danger
 
         /** @brief Color used for warning states. */
-        property color warning: root.base.color.warningDark
+        property color warning: root.status.warning
 
         /** @brief Color used for positive states. */
-        property color positive: root.base.color.successDark
+        property color positive: root.status.success
 
         /** @brief Color used for informational states. */
-        property color info: root.base.color.infoDark
+        property color info: root.status.info
     }
 
     /**
@@ -182,10 +228,10 @@ QtObject {
      */
     property QtObject effect: QtObject {
         /** @brief Shadow color. */
-        property color shadowColor: root.base.color.shadowDark
+        property color shadowColor: "#66000000"
 
         /** @brief Shadow radius. */
-        property real shadowRadius: root.base.effect.shadowRadiusDark
+        property real shadowRadius: 6.0
 
         /** @brief Horizontal shadow offset. */
         property real shadowOffsetX: 0.0
@@ -194,7 +240,7 @@ QtObject {
         property real shadowOffsetY: root.base.effect.shadowOffsetY
 
         /** @brief Opacity used for disabled elements. */
-        property real disabledOpacity: root.base.effect.disabledDark
+        property real disabledOpacity: 0.4
 
         /** @brief Duration of fast animations. */
         property int durationFast: root.base.effect.durationFast

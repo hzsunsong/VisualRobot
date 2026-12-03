@@ -91,23 +91,19 @@ Item {
 
         /** @brief Foreground color of a normal entry. */
         readonly property color foreground: QuickTheme.styleToken("itemDelegate.foreground",
-                                                                  "palette.surfaceForeground",
-                                                                  "#242424")
+                                                                  "palette.surfaceForeground")
 
         /** @brief Foreground color of the selected entry. */
         readonly property color selectedForeground: QuickTheme.styleToken("itemDelegate.selectedForeground",
-                                                                          "palette.selectionForeground",
-                                                                          "#1F3F7A")
+                                                                          "palette.selectionForeground")
 
         /** @brief Background color of a normal entry. */
         readonly property color background: QuickTheme.styleToken("itemDelegate.background",
-                                                                  "palette.surface",
-                                                                  "#FFFFFF")
+                                                                  "palette.surface")
 
         /** @brief Background color of the selected entry. */
         readonly property color selectedBackground: QuickTheme.styleToken("itemDelegate.selectedBackground",
-                                                                          "palette.selectionBackground",
-                                                                          "#D9E7FF")
+                                                                          "palette.selectionBackground")
 
         /**
          * @brief Maps a robot display label to its configured plugin id.

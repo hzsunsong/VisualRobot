@@ -160,53 +160,43 @@ Item {
 
         /** @brief Font family resolved from the theme. */
         readonly property string fontFamily: QuickTheme.styleToken("verticalTabBar.font.family",
-                                                                   "font.family",
-                                                                   "")
+                                                                   "font.family")
 
         /** @brief Scaled font size in pixels resolved from the theme. */
         readonly property real fontPixelSize: QuickKitDef.sp(QuickTheme.styleToken("verticalTabBar.font.pixelSize",
-                                                                                   "font.size.body",
-                                                                                   9))
+                                                                                   "font.size.body"))
 
         /** @brief Font weight resolved from the theme. */
         readonly property int fontWeight: QuickTheme.styleToken("verticalTabBar.font.weight",
-                                                                "font.weight.demiBold",
-                                                                Font.DemiBold)
+                                                                "font.weight.demiBold")
 
         /** @brief Text color for the normal state. */
         readonly property color normalTextColor: QuickTheme.styleToken("verticalTabBar.normal.text",
-                                                                       "palette.placeholderForeground",
-                                                                       "#8A8A8A")
+                                                                       "palette.placeholderForeground")
 
         /** @brief Text color for the hovered state. */
         readonly property color hoveredTextColor: QuickTheme.styleToken("verticalTabBar.hovered.text",
-                                                                        "palette.surfaceForeground",
-                                                                        "#FFFFFF")
+                                                                        "palette.surfaceForeground")
 
         /** @brief Text color for the selected state. */
         readonly property color selectedTextColor: QuickTheme.styleToken("verticalTabBar.selected.text",
-                                                                         "palette.accent",
-                                                                         "#2F5F8F")
+                                                                         "palette.accent")
 
         /** @brief Background color for the normal state. */
         readonly property color normalBackgroundColor: QuickTheme.styleToken("verticalTabBar.normal.background",
-                                                                             "base.color.transparent",
-                                                                             "transparent")
+                                                                             "base.color.transparent")
 
         /** @brief Background color for the hovered state. */
         readonly property color hoveredBackgroundColor: QuickTheme.styleToken("verticalTabBar.hovered.background",
-                                                                              "palette.controlBackgroundHovered",
-                                                                              "#1A1A1A")
+                                                                              "palette.controlBackgroundHovered")
 
         /** @brief Background color for the selected state. */
         readonly property color selectedBackgroundColor: QuickTheme.styleToken("verticalTabBar.selected.background",
-                                                                               "palette.selectionBackground",
-                                                                               "#1F2F5F8F")
+                                                                               "palette.selectionBackground")
 
         /** @brief Color of the selection indicator. */
         readonly property color indicatorColor: QuickTheme.styleToken("verticalTabBar.selected.indicator",
-                                                                      "palette.accent",
-                                                                      "#2F5F8F")
+                                                                      "palette.accent")
 
         /** @brief Background color selected by the current interaction state. */
         readonly property color backgroundColor: root.isCurrent ? selectedBackgroundColor

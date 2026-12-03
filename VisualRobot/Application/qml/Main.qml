@@ -60,8 +60,7 @@ ApplicationWindow {
 
         /** @brief Background color of the application window. */
         readonly property color windowBackground: QuickTheme.styleToken("applicationWindow.background",
-                                                                        "palette.windowBackground",
-                                                                        "#FAFAFA")
+                                                                        "palette.windowBackground")
 
         /**
          * @brief Applies the uniform scale factor to QuickKit definitions.
