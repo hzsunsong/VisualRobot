@@ -124,15 +124,15 @@ Item {
         id: __private
 
         /** @brief Background color of direction buttons. */
-        readonly property color buttonBackground: QuickTheme.styleToken("button.background",
-                                                                        "palette.controlBackground")
+        readonly property color buttonBackground: QuickTheme.token("button.background",
+                                                                   QuickTheme.token("color.surfaceContainerLow"))
 
         /** @brief Foreground color of direction buttons. */
-        readonly property color buttonForeground: QuickTheme.styleToken("button.foreground",
-                                                                        "palette.controlForeground")
+        readonly property color buttonForeground: QuickTheme.token("button.foreground",
+                                                                   QuickTheme.token("color.onSurface"))
 
         /** @brief Foreground color of status text. */
-        readonly property color textForeground: QuickTheme.styleToken("text.foreground",
-                                                                      "palette.surfaceForeground")
+        readonly property color textForeground: QuickTheme.token("text.foreground",
+                                                                 QuickTheme.token("color.onSurface"))
     }
 }

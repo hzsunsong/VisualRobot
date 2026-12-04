@@ -1,0 +1,260 @@
+{
+  "name": "Dark",
+  "tokens": {
+    "primitive": {
+      "color": {
+        "transparent": "#00000000",
+        "neutral": {
+          "0": "#FFFFFF",
+          "10": "#F9FAFB",
+          "25": "#E5E7EB",
+          "50": "#D1D5DB",
+          "100": "#9CA3AF",
+          "200": "#6B7280",
+          "300": "#4B5563",
+          "400": "#374151",
+          "500": "#1F2937",
+          "600": "#111827",
+          "700": "#0F172A",
+          "800": "#0B1120",
+          "900": "#080F1B",
+          "950": "#050A12",
+          "1000": "#000000"
+        },
+        "primary": {
+          "40": "#DAD7FF",
+          "90": "#3F3B77",
+          "500": "#A5B4FC",
+          "600": "#818CF8",
+          "700": "#6366F1"
+        },
+        "secondary": {
+          "40": "#D3E3E0",
+          "90": "#3A4A48",
+          "500": "#94A3B8",
+          "600": "#64748B",
+          "700": "#475569"
+        },
+        "tertiary": {
+          "40": "#F5D8E3",
+          "90": "#644054",
+          "500": "#F0ABFC",
+          "600": "#E879F9",
+          "700": "#D946EF"
+        },
+        "error": {
+          "40": "#FFDAD6",
+          "90": "#410E0B",
+          "500": "#FFB4AB",
+          "600": "#FF897D",
+          "700": "#FF5449"
+        }
+      },
+      "spacing": {
+        "0": 0,
+        "1": 2,
+        "2": 4,
+        "3": 6,
+        "4": 8,
+        "5": 12,
+        "6": 16,
+        "8": 24,
+        "10": 32,
+        "12": 48
+      },
+      "radius": {
+        "none": 0,
+        "xs": 2,
+        "sm": 4,
+        "md": 8,
+        "lg": 12,
+        "xl": 16,
+        "full": 999
+      },
+      "duration": {
+        "short1": 50,
+        "short2": 100,
+        "short3": 150,
+        "short4": 200,
+        "medium1": 250,
+        "medium2": 300,
+        "medium3": 350,
+        "medium4": 400,
+        "long1": 450,
+        "long2": 500,
+        "long3": 700,
+        "long4": 900,
+        "extraLong1": 1000,
+        "extraLong2": 1200,
+        "extraLong3": 1400,
+        "extraLong4": 1600
+      },
+      "fontSize": {
+        "11": 11,
+        "12": 12,
+        "14": 14,
+        "16": 16,
+        "18": 18,
+        "20": 20,
+        "22": 22,
+        "24": 24,
+        "28": 28,
+        "32": 32,
+        "36": 36,
+        "45": 45,
+        "57": 57
+      },
+      "fontWeight": {
+        "regular": 400,
+        "medium": 500,
+        "bold": 700
+      },
+      "elevation": {
+        "level0": 0,
+        "level1": 1,
+        "level2": 3,
+        "level3": 6,
+        "level4": 12,
+        "level5": 24
+      }
+    },
+    "semantic": {
+      "color": {
+        "primary": "{primitive.color.primary.500}",
+        "onPrimary": "{primitive.color.primary.90}",
+        "primaryContainer": "{primitive.color.primary.90}",
+        "onPrimaryContainer": "{primitive.color.primary.40}",
+        "secondary": "{primitive.color.secondary.500}",
+        "onSecondary": "{primitive.color.secondary.90}",
+        "secondaryContainer": "{primitive.color.secondary.90}",
+        "onSecondaryContainer": "{primitive.color.secondary.40}",
+        "tertiary": "{primitive.color.tertiary.500}",
+        "onTertiary": "{primitive.color.tertiary.90}",
+        "tertiaryContainer": "{primitive.color.tertiary.90}",
+        "onTertiaryContainer": "{primitive.color.tertiary.40}",
+        "error": "{primitive.color.error.500}",
+        "onError": "{primitive.color.error.90}",
+        "errorContainer": "{primitive.color.error.90}",
+        "onErrorContainer": "{primitive.color.error.40}",
+        "surface": "{primitive.color.neutral.600}",
+        "onSurface": "{primitive.color.neutral.50}",
+        "surfaceVariant": "{primitive.color.neutral.500}",
+        "onSurfaceVariant": "{primitive.color.neutral.100}",
+        "surfaceContainerLowest": "{primitive.color.neutral.700}",
+        "surfaceContainerLow": "{primitive.color.neutral.600}",
+        "surfaceContainer": "{primitive.color.neutral.500}",
+        "surfaceContainerHigh": "{primitive.color.neutral.400}",
+        "surfaceContainerHighest": "{primitive.color.neutral.300}",
+        "surfaceDim": "{primitive.color.neutral.700}",
+        "surfaceBright": "{primitive.color.neutral.400}",
+        "outline": "{primitive.color.neutral.200}",
+        "outlineVariant": "{primitive.color.neutral.300}",
+        "inverseSurface": "{primitive.color.neutral.50}",
+        "inverseOnSurface": "{primitive.color.neutral.800}",
+        "inversePrimary": "{primitive.color.primary.600}",
+        "shadow": "{primitive.color.neutral.1000}",
+        "scrim": "{primitive.color.neutral.1000}"
+      },
+      "fontFamily": "Microsoft YaHei, Segoe UI, sans-serif",
+      "fontFamilyMono": "Consolas, monospace",
+      "typography": {
+        "displayLarge": { "size": "{primitive.fontSize.57}", "weight": "{primitive.fontWeight.regular}", "lineHeight": 1.2, "letterSpacing": -0.25 },
+        "displayMedium": { "size": "{primitive.fontSize.45}", "weight": "{primitive.fontWeight.regular}", "lineHeight": 1.2, "letterSpacing": 0 },
+        "displaySmall": { "size": "{primitive.fontSize.36}", "weight": "{primitive.fontWeight.regular}", "lineHeight": 1.2, "letterSpacing": 0 },
+        "headlineLarge": { "size": "{primitive.fontSize.32}", "weight": "{primitive.fontWeight.regular}", "lineHeight": 1.25, "letterSpacing": 0 },
+        "headlineMedium": { "size": "{primitive.fontSize.28}", "weight": "{primitive.fontWeight.regular}", "lineHeight": 1.25, "letterSpacing": 0 },
+        "headlineSmall": { "size": "{primitive.fontSize.24}", "weight": "{primitive.fontWeight.regular}", "lineHeight": 1.25, "letterSpacing": 0 },
+        "titleLarge": { "size": "{primitive.fontSize.22}", "weight": "{primitive.fontWeight.medium}", "lineHeight": 1.3, "letterSpacing": 0 },
+        "titleMedium": { "size": "{primitive.fontSize.16}", "weight": "{primitive.fontWeight.medium}", "lineHeight": 1.4, "letterSpacing": 0.15 },
+        "titleSmall": { "size": "{primitive.fontSize.14}", "weight": "{primitive.fontWeight.medium}", "lineHeight": 1.4, "letterSpacing": 0.1 },
+        "bodyLarge": { "size": "{primitive.fontSize.16}", "weight": "{primitive.fontWeight.regular}", "lineHeight": 1.5, "letterSpacing": 0.5 },
+        "bodyMedium": { "size": "{primitive.fontSize.14}", "weight": "{primitive.fontWeight.regular}", "lineHeight": 1.45, "letterSpacing": 0.25 },
+        "bodySmall": { "size": "{primitive.fontSize.12}", "weight": "{primitive.fontWeight.regular}", "lineHeight": 1.4, "letterSpacing": 0.4 },
+        "labelLarge": { "size": "{primitive.fontSize.14}", "weight": "{primitive.fontWeight.medium}", "lineHeight": 1.4, "letterSpacing": 0.1 },
+        "labelMedium": { "size": "{primitive.fontSize.12}", "weight": "{primitive.fontWeight.medium}", "lineHeight": 1.4, "letterSpacing": 0.5 },
+        "labelSmall": { "size": "{primitive.fontSize.11}", "weight": "{primitive.fontWeight.medium}", "lineHeight": 1.4, "letterSpacing": 0.5 }
+      },
+      "shape": {
+        "none": "{primitive.radius.none}",
+        "extraSmall": "{primitive.radius.xs}",
+        "small": "{primitive.radius.sm}",
+        "medium": "{primitive.radius.md}",
+        "large": "{primitive.radius.lg}",
+        "extraLarge": "{primitive.radius.xl}",
+        "full": "{primitive.radius.full}"
+      },
+      "spacing": {
+        "xs": "{primitive.spacing.1}",
+        "sm": "{primitive.spacing.2}",
+        "md": "{primitive.spacing.4}",
+        "lg": "{primitive.spacing.6}",
+        "xl": "{primitive.spacing.8}",
+        "xxl": "{primitive.spacing.10}"
+      },
+      "state": {
+        "hoverOpacity": 0.08,
+        "focusOpacity": 0.1,
+        "pressedOpacity": 0.12,
+        "draggedOpacity": 0.16,
+        "disabledOpacity": 0.38
+      },
+      "motion": {
+        "duration": {
+          "short1": "{primitive.duration.short1}",
+          "short2": "{primitive.duration.short2}",
+          "short3": "{primitive.duration.short3}",
+          "short4": "{primitive.duration.short4}",
+          "medium1": "{primitive.duration.medium1}",
+          "medium2": "{primitive.duration.medium2}",
+          "medium3": "{primitive.duration.medium3}",
+          "medium4": "{primitive.duration.medium4}",
+          "long1": "{primitive.duration.long1}",
+          "long2": "{primitive.duration.long2}",
+          "long3": "{primitive.duration.long3}",
+          "long4": "{primitive.duration.long4}",
+          "extraLong1": "{primitive.duration.extraLong1}",
+          "extraLong2": "{primitive.duration.extraLong2}",
+          "extraLong3": "{primitive.duration.extraLong3}",
+          "extraLong4": "{primitive.duration.extraLong4}"
+        },
+        "easing": {
+          "standard": [0.2, 0.0, 0.0, 1.0],
+          "emphasized": [0.2, 0.0, 0.0, 1.0],
+          "decelerate": [0.0, 0.0, 0.2, 1.0],
+          "accelerate": [0.4, 0.0, 1.0, 1.0]
+        }
+      },
+      "elevation": {
+        "level0": "{primitive.elevation.level0}",
+        "level1": "{primitive.elevation.level1}",
+        "level2": "{primitive.elevation.level2}",
+        "level3": "{primitive.elevation.level3}",
+        "level4": "{primitive.elevation.level4}",
+        "level5": "{primitive.elevation.level5}"
+      }
+    },
+    "component": {
+      "applicationWindow.background": "{semantic.color.surface}",
+      "button.background": "{semantic.color.surfaceContainerLow}",
+      "button.foreground": "{semantic.color.onSurface}",
+      "text.foreground": "{semantic.color.onSurface}",
+      "verticalTabView.background": "{semantic.color.surfaceContainerLow}",
+      "verticalTabView.border": "{semantic.color.outlineVariant}",
+      "verticalTabView.separator": "{semantic.color.outlineVariant}",
+      "verticalTabBar.font.family": "{semantic.fontFamily}",
+      "verticalTabBar.font.pixelSize": "{semantic.typography.bodyMedium.size}",
+      "verticalTabBar.font.weight": "{semantic.typography.bodyMedium.weight}",
+      "verticalTabBar.normal.text": "{semantic.color.onSurfaceVariant}",
+      "verticalTabBar.hovered.text": "{semantic.color.onSurface}",
+      "verticalTabBar.selected.text": "{semantic.color.primary}",
+      "verticalTabBar.normal.background": "{semantic.color.surface}",
+      "verticalTabBar.hovered.background": "{semantic.color.surfaceContainer}",
+      "verticalTabBar.selected.background": "{semantic.color.secondaryContainer}",
+      "verticalTabBar.selected.indicator": "{semantic.color.primary}",
+      "itemDelegate.foreground": "{semantic.color.onSurface}",
+      "itemDelegate.selectedForeground": "{semantic.color.onSecondaryContainer}",
+      "itemDelegate.background": "{semantic.color.surface}",
+      "itemDelegate.selectedBackground": "{semantic.color.secondaryContainer}"
+    }
+  }
+}

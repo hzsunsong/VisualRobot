@@ -239,16 +239,16 @@ Item {
         readonly property real borderWidth: QuickKitDef.dp(1)
 
         /** @brief Background color of the navigation rail. */
-        readonly property color railBackgroundColor: QuickTheme.styleToken("verticalTabView.background",
-                                                                           "palette.controlBackground")
+        readonly property color railBackgroundColor: QuickTheme.token("verticalTabView.background",
+                                                                      QuickTheme.token("color.surfaceContainerLow"))
 
         /** @brief Color of the rail border line. */
-        readonly property color railBorderColor: QuickTheme.styleToken("verticalTabView.border",
-                                                                       "palette.controlBorder")
+        readonly property color railBorderColor: QuickTheme.token("verticalTabView.border",
+                                                                 QuickTheme.token("color.outlineVariant"))
 
         /** @brief Color of separator lines. */
-        readonly property color separatorColor: QuickTheme.styleToken("verticalTabView.separator",
-                                                                      "palette.divider")
+        readonly property color separatorColor: QuickTheme.token("verticalTabView.separator",
+                                                                 QuickTheme.token("color.outlineVariant"))
 
         /**
          * @brief Implements appending a page tab to the end of the rail.

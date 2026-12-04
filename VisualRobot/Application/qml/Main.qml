@@ -59,8 +59,8 @@ ApplicationWindow {
         readonly property real uiScale: Math.min(widthScale, heightScale)
 
         /** @brief Background color of the application window. */
-        readonly property color windowBackground: QuickTheme.styleToken("applicationWindow.background",
-                                                                        "palette.windowBackground")
+        readonly property color windowBackground: QuickTheme.token("applicationWindow.background",
+                                                                   QuickTheme.token("color.surface"))
 
         /**
          * @brief Applies the uniform scale factor to QuickKit definitions.

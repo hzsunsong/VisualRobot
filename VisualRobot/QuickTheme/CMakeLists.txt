@@ -9,8 +9,8 @@ set(CMAKE_AUTORCC ON)
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/${PLUGINS_DIR}")
 set(QT_QML_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/${PLUGINS_DIR}")
 
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core Quick)
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Quick)
+find_package(QT NAMES Qt6 REQUIRED COMPONENTS Core Quick Qml)
+find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Quick Qml)
 
 # @brief Opt in to the Qt 6 QML module resource prefix behavior.
 qt_policy(SET QTP0001 NEW)
@@ -22,13 +22,33 @@ qt_add_library(${PROJECT_NAME} SHARED)
 qt_add_qml_module(${PROJECT_NAME}
     URI ${PROJECT_NAME}
     VERSION 1.0
+    SOURCES
+        include/QuickTheme/theme_types.h
+        include/QuickTheme/tokenpath.h
+        include/QuickTheme/themefileloader.h
+        include/QuickTheme/themeparser.h
+        include/QuickTheme/tokenschema.h
+        include/QuickTheme/tokenvalidator.h
+        include/QuickTheme/tokenresolver.h
+        include/QuickTheme/tokentable.h
+        include/QuickTheme/themestore.h
+        include/QuickTheme/themefallbackprovider.h
+        include/QuickTheme/themeset.h
+        src/QuickTheme/theme_types.cpp
+        src/QuickTheme/tokenpath.cpp
+        src/QuickTheme/themefileloader.cpp
+        src/QuickTheme/themeparser.cpp
+        src/QuickTheme/tokenschema.cpp
+        src/QuickTheme/tokenvalidator.cpp
+        src/QuickTheme/tokenresolver.cpp
+        src/QuickTheme/tokentable.cpp
+        src/QuickTheme/themestore.cpp
+        src/QuickTheme/themefallbackprovider.cpp
+        src/QuickTheme/themeset.cpp
     RESOURCES
         res.qrc
     QML_FILES
         qml/QuickTheme.qml
-        qml/ThemeBase.qml
-        qml/LightStyle.qml
-        qml/DarkStyle.qml
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
@@ -47,11 +67,15 @@ target_compile_definitions(${PROJECT_NAME}
 target_include_directories(${PROJECT_NAME}
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/include/QuickTheme
 )
 
 target_link_libraries(${PROJECT_NAME}
     PRIVATE
         Qt${QT_VERSION_MAJOR}::Core
+        Qt${QT_VERSION_MAJOR}::Gui
+        Qt${QT_VERSION_MAJOR}::Qml
         Qt${QT_VERSION_MAJOR}::Quick
 )
 
