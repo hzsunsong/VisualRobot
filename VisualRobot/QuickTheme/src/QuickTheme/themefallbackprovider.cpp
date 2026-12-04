@@ -63,6 +63,9 @@ namespace QuickTheme
     QVariant FallbackThemeProvider::primitiveValue(const QString &path) const
     {
         if (path.startsWith(QStringLiteral("color."))) {
+            if (path.endsWith(QStringLiteral("transparent"))) {
+                return QVariant{QStringLiteral("#00000000")};
+            }
             if (path.contains(QStringLiteral("neutral.1000")) || path.contains(QStringLiteral("shadow"))) {
                 return QVariant{QStringLiteral("#000000")};
             }
@@ -89,11 +92,11 @@ namespace QuickTheme
             if (path.contains(QStringLiteral("shadow")) || path.contains(QStringLiteral("scrim"))) {
                 return QVariant{QStringLiteral("#000000")};
             }
-            if (path.contains(QStringLiteral("Container"))) {
-                return QVariant{QStringLiteral("#3A3A3A")};
-            }
             if (path.startsWith(QStringLiteral("color.on"))) {
                 return QVariant{QStringLiteral("#FFFFFF")};
+            }
+            if (path.contains(QStringLiteral("Container"))) {
+                return QVariant{QStringLiteral("#3A3A3A")};
             }
             if (path.contains(QStringLiteral("surface"))) {
                 return QVariant{QStringLiteral("#1E1E1E")};

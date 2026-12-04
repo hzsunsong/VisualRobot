@@ -186,11 +186,11 @@ namespace QuickTheme
             const auto value{iterator.value()};
             const auto expected{m_schema.expectedType(tokenLayer, path)};
 
-            if (!expected.has_value()) continue;
             if (TokenPath::isAlias(value)) {
                 report.errors << ThemeError{QString{}, path, QStringLiteral("Unresolved alias remains after resolution.")};
                 continue;
             }
+            if (!expected.has_value()) continue;
             if (!typeMatches(*expected, value)) {
                 report.errors << ThemeError{QString{}, path, QStringLiteral("Resolved token has an invalid literal type.")};
             }
