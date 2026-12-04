@@ -1,6 +1,6 @@
 /**
  * @file Main.qml
- * @brief Tabbed host loading the Home and Remote Control UI plugin components.
+ * @brief Tabbed host loading available UI plugin components.
  */
 
 import QtQuick
