@@ -1,0 +1,14 @@
+<!--
+  @file test.svg
+  @brief Test tab icon copied from the DeploySuite prototype sprite "#i-route".
+  @note Stroke color #65778a follows the prototype rail button default color t3,
+        which stays visible on both light and dark application themes.
+-->
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+    <g fill="none" stroke="#65778a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="6" cy="18" r="3"/>
+        <circle cx="18" cy="6" r="3"/>
+        <path d="M8.5 16.5c2-2 5-1 6-3s-1-4 1-5"/>
+    </g>
+</svg>
