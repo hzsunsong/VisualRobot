@@ -54,5 +54,6 @@ add_subdirectory(UiBase)
 add_subdirectory(Home)
 add_subdirectory(Monitor)
 add_subdirectory(Test)
+add_subdirectory(Map)
 
 add_subdirectory(Application)

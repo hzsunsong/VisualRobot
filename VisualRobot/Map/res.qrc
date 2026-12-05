@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/Map">
+        <file>image/map.svg</file>
+        <file>qml/Main.qml</file>
+    </qresource>
+</RCC>

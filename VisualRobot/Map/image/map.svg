@@ -1,0 +1,12 @@
+<!--
+  @file map.svg
+  @brief Map tab icon copied from the DeploySuite prototype sprite "#i-map".
+  @note Stroke color #65778a follows the prototype rail button default color t3,
+        which stays visible on both light and dark application themes.
+-->
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+    <g fill="none" stroke="#65778a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"/>
+    </g>
+</svg>
