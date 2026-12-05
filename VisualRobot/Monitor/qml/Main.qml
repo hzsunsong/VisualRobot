@@ -90,20 +90,16 @@ Item {
         id: __private
 
         /** @brief Foreground color of a normal entry. */
-        readonly property color foreground: QuickTheme.token("itemDelegate.foreground",
-                                                             QuickTheme.token("color.onSurface"))
+        readonly property color foreground: QuickTheme.token("color.onSurface")
 
         /** @brief Foreground color of the selected entry. */
-        readonly property color selectedForeground: QuickTheme.token("itemDelegate.selectedForeground",
-                                                                     QuickTheme.token("color.onSecondaryContainer"))
+        readonly property color selectedForeground: QuickTheme.token("color.onSecondaryContainer")
 
         /** @brief Background color of a normal entry. */
-        readonly property color background: QuickTheme.token("itemDelegate.background",
-                                                             QuickTheme.token("color.surface"))
+        readonly property color background: QuickTheme.token("color.surface")
 
         /** @brief Background color of the selected entry. */
-        readonly property color selectedBackground: QuickTheme.token("itemDelegate.selectedBackground",
-                                                                     QuickTheme.token("color.secondaryContainer"))
+        readonly property color selectedBackground: QuickTheme.token("color.secondaryContainer")
 
         /**
          * @brief Maps a robot display label to its configured plugin id.

@@ -233,41 +233,6 @@
         "level5": "{primitive.elevation.level5}"
       }
     },
-    "component": {
-      "applicationWindow.background": "{semantic.color.surface}",
-      "button.background": "{semantic.color.surfaceContainerLow}",
-      "button.foreground": "{semantic.color.onSurface}",
-      "text.foreground": "{semantic.color.onSurface}",
-      "menu.font.family": "{semantic.fontFamily}",
-      "menu.font.pixelSize": "{semantic.typography.bodyMedium.size}",
-      "menuBar.background": "{semantic.color.surfaceContainerLow}",
-      "menuBar.hovered.background": "{semantic.color.surfaceContainer}",
-      "menuBar.foreground": "{semantic.color.onSurface}",
-      "menu.background": "{semantic.color.surfaceContainer}",
-      "menu.border": "{semantic.color.outlineVariant}",
-      "menu.item.background": "{semantic.color.surfaceContainer}",
-      "menu.item.hovered.background": "{semantic.color.surfaceContainerHigh}",
-      "menu.item.foreground": "{semantic.color.onSurface}",
-      "menu.item.selected.background": "{semantic.color.secondaryContainer}",
-      "menu.item.selected.foreground": "{semantic.color.onSecondaryContainer}",
-      "menu.item.indicator": "{semantic.color.primary}",
-      "verticalTabView.background": "{semantic.color.surfaceContainerLow}",
-      "verticalTabView.border": "{semantic.color.outlineVariant}",
-      "verticalTabView.separator": "{semantic.color.outlineVariant}",
-      "verticalTabBar.font.family": "{semantic.fontFamily}",
-      "verticalTabBar.font.pixelSize": "{semantic.typography.bodyMedium.size}",
-      "verticalTabBar.font.weight": "{semantic.typography.bodyMedium.weight}",
-      "verticalTabBar.normal.text": "{semantic.color.onSurfaceVariant}",
-      "verticalTabBar.hovered.text": "{semantic.color.onSurface}",
-      "verticalTabBar.selected.text": "{semantic.color.primary}",
-      "verticalTabBar.normal.background": "{semantic.color.surface}",
-      "verticalTabBar.hovered.background": "{semantic.color.surfaceContainer}",
-      "verticalTabBar.selected.background": "{semantic.color.secondaryContainer}",
-      "verticalTabBar.selected.indicator": "{semantic.color.primary}",
-      "itemDelegate.foreground": "{semantic.color.onSurface}",
-      "itemDelegate.selectedForeground": "{semantic.color.onSecondaryContainer}",
-      "itemDelegate.background": "{semantic.color.surface}",
-      "itemDelegate.selectedBackground": "{semantic.color.secondaryContainer}"
-    }
+    "component": {}
   }
 }

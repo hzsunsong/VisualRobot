@@ -244,56 +244,43 @@ ApplicationWindow {
         onActiveThemeNameChanged: __private.syncThemeSelection()
 
         /** @brief Scaled menu font size resolved from the theme. */
-        readonly property real menuFontPixelSize: QuickKitDef.sp(QuickTheme.token("menu.font.pixelSize",
-                                                                                  QuickTheme.token("typography.bodyMedium.size")))
+        readonly property real menuFontPixelSize: QuickKitDef.sp(QuickTheme.token("typography.bodyMedium.size"))
 
         /** @brief Background color of the menu bar. */
-        readonly property color menuBarBackground: QuickTheme.token("menuBar.background",
-                                                                    QuickTheme.token("color.surfaceContainerLow"))
+        readonly property color menuBarBackground: QuickTheme.token("color.surfaceContainerLow")
 
         /** @brief Background color of the hovered menu bar entry. */
-        readonly property color menuBarHoveredBackground: QuickTheme.token("menuBar.hovered.background",
-                                                                           QuickTheme.token("color.surfaceContainer"))
+        readonly property color menuBarHoveredBackground: QuickTheme.token("color.surfaceContainer")
 
         /** @brief Foreground color of the menu bar entries. */
-        readonly property color menuBarForeground: QuickTheme.token("menuBar.foreground",
-                                                                    QuickTheme.token("color.onSurface"))
+        readonly property color menuBarForeground: QuickTheme.token("color.onSurface")
 
         /** @brief Background color of the menu popup. */
-        readonly property color menuBackground: QuickTheme.token("menu.background",
-                                                                 QuickTheme.token("color.surfaceContainer"))
+        readonly property color menuBackground: QuickTheme.token("color.surfaceContainer")
 
         /** @brief Border color of the menu popup. */
-        readonly property color menuBorder: QuickTheme.token("menu.border",
-                                                             QuickTheme.token("color.outlineVariant"))
+        readonly property color menuBorder: QuickTheme.token("color.outlineVariant")
 
         /** @brief Background color of an unselected menu item. */
-        readonly property color menuItemBackground: QuickTheme.token("menu.item.background",
-                                                                     QuickTheme.token("color.surfaceContainer"))
+        readonly property color menuItemBackground: QuickTheme.token("color.surfaceContainer")
 
         /** @brief Background color of a hovered menu item. */
-        readonly property color menuItemHoveredBackground: QuickTheme.token("menu.item.hovered.background",
-                                                                            QuickTheme.token("color.surfaceContainerHigh"))
+        readonly property color menuItemHoveredBackground: QuickTheme.token("color.surfaceContainerHigh")
 
         /** @brief Foreground color of an unselected menu item. */
-        readonly property color menuItemForeground: QuickTheme.token("menu.item.foreground",
-                                                                     QuickTheme.token("color.onSurface"))
+        readonly property color menuItemForeground: QuickTheme.token("color.onSurface")
 
         /** @brief Background color of the checked menu item. */
-        readonly property color menuItemSelectedBackground: QuickTheme.token("menu.item.selected.background",
-                                                                             QuickTheme.token("color.secondaryContainer"))
+        readonly property color menuItemSelectedBackground: QuickTheme.token("color.secondaryContainer")
 
         /** @brief Foreground color of the checked menu item. */
-        readonly property color menuItemSelectedForeground: QuickTheme.token("menu.item.selected.foreground",
-                                                                             QuickTheme.token("color.onSecondaryContainer"))
+        readonly property color menuItemSelectedForeground: QuickTheme.token("color.onSecondaryContainer")
 
         /** @brief Color of the check indicator inside a menu item. */
-        readonly property color menuItemIndicator: QuickTheme.token("menu.item.indicator",
-                                                                    QuickTheme.token("color.primary"))
+        readonly property color menuItemIndicator: QuickTheme.token("color.primary")
 
         /** @brief Background color of the application window. */
-        readonly property color windowBackground: QuickTheme.token("applicationWindow.background",
-                                                                   QuickTheme.token("color.surface"))
+        readonly property color windowBackground: QuickTheme.token("color.surface")
 
         /**
          * @brief Applies the uniform scale factor to QuickKit definitions.
