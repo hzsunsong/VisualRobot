@@ -52,5 +52,6 @@ add_subdirectory(HumanoidRobot)
 add_subdirectory(Ui)
 add_subdirectory(UiBase)
 add_subdirectory(Home)
+add_subdirectory(Monitor)
 
 add_subdirectory(Application)

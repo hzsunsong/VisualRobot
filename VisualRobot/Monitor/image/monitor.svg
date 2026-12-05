@@ -1,0 +1,13 @@
+<!--
+  @file monitor.svg
+  @brief Monitor tab icon copied from the DeploySuite prototype sprite "#i-monitor".
+  @note Stroke color #65778a follows the prototype rail button default color t3,
+        which stays visible on both light and dark application themes.
+-->
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+    <g fill="none" stroke="#65778a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="18" height="13" rx="2"/>
+        <path d="M8 21h8M12 17v4M7 12l3-3 3 3 4-5"/>
+    </g>
+</svg>

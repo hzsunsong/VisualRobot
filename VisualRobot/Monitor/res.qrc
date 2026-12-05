@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/Monitor">
+        <file>image/monitor.svg</file>
+        <file>qml/Main.qml</file>
+    </qresource>
+</RCC>
