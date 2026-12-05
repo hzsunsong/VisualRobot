@@ -93,7 +93,6 @@ Item {
             color: __private.textColor
 
             font {
-                family: __private.fontFamily
                 pixelSize: __private.fontPixelSize
                 weight: __private.fontWeight
             }
@@ -157,10 +156,6 @@ Item {
 
         /** @brief Distance from the indicator to the nearest rail edge in design units. */
         readonly property real indicatorInset: QuickKitDef.dp(14)
-
-        /** @brief Font family resolved from the theme. */
-        readonly property string fontFamily: QuickTheme.token("verticalTabBar.font.family",
-                                                              QuickTheme.token("fontFamily"))
 
         /** @brief Scaled font size in pixels resolved from the theme. */
         readonly property real fontPixelSize: QuickKitDef.sp(QuickTheme.token("verticalTabBar.font.pixelSize",

@@ -108,7 +108,7 @@ namespace QuickTheme
         }
 
         if (QStringLiteral("fontFamily") == path) {
-            return QVariant{QStringLiteral("Microsoft YaHei, Segoe UI, sans-serif")};
+            return QVariant{QStringLiteral("Microsoft YaHei")};
         }
         if (QStringLiteral("fontFamilyMono") == path) {
             return QVariant{QStringLiteral("Consolas, monospace")};
