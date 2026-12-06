@@ -531,7 +531,7 @@ readonly property color textColor: Theme.styleToken("control.text",
 
 ## 9. 模型、视图与页面管理
 
-- 列表数据优先使用 `ListModel`，复杂页面对象使用 `Component`。
+- 非必要情况下不使用 QML model（如 `ListModel`），优先使用 C++ model，以提高程序性能；复杂页面对象使用 `Component`。
 - `ListView` 负责导航项或列表项展示，`StackLayout` 负责页面切换，`currentIndex` 由同一个数据源驱动。
 - 页面组件通过 `Loader { sourceComponent: model.page }` 延迟加载。
 - delegate 中只保留数据映射和布局，复杂行为委托给独立组件。
