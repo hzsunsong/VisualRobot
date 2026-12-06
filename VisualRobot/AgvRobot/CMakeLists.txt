@@ -18,7 +18,7 @@ endif()
 
 add_library(${PROJECT_NAME} SHARED
   src/AgvRobot/connector.cpp
-  include/AgvRobot/agvrobot.h src/AgvRobot/agvrobot.cpp
+  include/AgvRobot/agvrobotplugin.h src/AgvRobot/agvrobotplugin.cpp
   include/AgvRobot/agvrobotset.h src/AgvRobot/agvrobotset.cpp
   include/AgvRobot/agvrobotdevice.h src/AgvRobot/agvrobotdevice.cpp
 )

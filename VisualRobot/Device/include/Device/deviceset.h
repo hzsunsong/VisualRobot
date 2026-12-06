@@ -14,7 +14,7 @@ namespace Device
 
     /**
      * @brief Defines lookup and creation of devices within a plugin.
-     * @details Ownership of returned devices is managed by the device set implementation.
+     * @details Ownership of returned devices is managed by owning smart pointers inside the device set.
      */
     class DeviceSet
     {
@@ -32,9 +32,9 @@ namespace Device
         virtual Device *device(DEVICE_ID deviceId) = 0;
     protected:
         /**
-         * @brief Creates a device for a lookup that cannot be satisfied by the implementation.
+         * @brief Gets a cached device or creates and caches one on first lookup.
          * @param[in] deviceId The identifier to assign to the device.
-         * @return A new device, or nullptr if creation fails.
+         * @return A borrowed device owned by the cache, or nullptr if creation fails.
          */
         virtual Device *createDevice(DEVICE_ID deviceId) = 0;
     };

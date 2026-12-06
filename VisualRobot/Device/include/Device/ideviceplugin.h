@@ -39,16 +39,16 @@ namespace Device
         virtual int initial() = 0;
 
         /**
-         * @brief Creates the device set associated with the plugin.
-         * @return A new device set owned by the caller, or nullptr on failure.
+         * @brief Gets or creates the device set associated with the plugin.
+         * @return A borrowed device set owned by the plugin, or nullptr on failure.
          */
-        virtual DeviceSet *createDeviceSet() = 0;
+        virtual DeviceSet *deviceSet() = 0;
 
         /**
          * @brief Releases plugin resources before the plugin is deleted and unloaded.
          * @return Zero on success, or a nonzero status logged by the plugin manager.
-         * @note Called exactly once for each plugin whose initial() succeeded, after its device set has been destroyed, either when a later loading or registration step fails or during final cleanup.
-         * @note The plugin object remains valid during this call; the host releases the device set and it must not be accessed here.
+         * @note Called exactly once for each plugin whose initial() succeeded, either when a later loading or registration step fails or during final cleanup.
+         * @note The plugin object remains valid during this call; the plugin-owned device set is released when the plugin is destroyed and must not be accessed here.
          */
         virtual int cleanup() = 0;
     };

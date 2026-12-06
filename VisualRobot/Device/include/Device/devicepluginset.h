@@ -19,7 +19,8 @@ namespace Device
     class DeviceSet;
 
     /**
-     * @brief Loads device plugins and owns their registered plugin and device set instances.
+     * @brief Loads device plugins and owns their registered plugin instances.
+     * @note Device sets are owned by their plugins; this class only caches borrowed pointers.
      * @note Reloading deletes previous registered instances and unloads their libraries before discovery.
      */
     class DEVICE_EXPORT DevicePluginSet
@@ -46,7 +47,7 @@ namespace Device
          */
         DevicePluginSet &operator=(DevicePluginSet &&) = delete;
         /**
-         * @brief Cleans up registered plugins and device sets before unloading their libraries.
+         * @brief Cleans up registered plugins before unloading their libraries.
          */
         ~DevicePluginSet();
 
@@ -69,14 +70,14 @@ namespace Device
         bool openDevice(const std::string &devicePluginId, ::Device::DEVICE_ID deviceId, ConnectType connectType);
     private:
         /**
-         * @brief Destroys registered device sets, finalizes and deletes plugin instances, unloads libraries, and clears both maps.
-         * @note Device sets are deleted before plugin cleanup and deletion.
+         * @brief Finalizes and deletes plugin instances, unloads libraries, and clears both maps.
+         * @note Plugin-owned device sets are released during plugin destruction.
          */
         void cleanup();
 
         /**
-         * @brief Destroys registered device sets, calls plugin cleanup hooks, deletes plugin instances, unloads libraries, and clears both maps.
-         * @note Device sets are deleted before plugin cleanup and deletion; cleanup hook failures are logged.
+         * @brief Calls plugin cleanup hooks, deletes plugin instances, unloads libraries, and clears both maps.
+         * @note Plugin-owned device sets are released during plugin destruction; cleanup hook failures are logged.
          */
         void cleanupPlugin();
 
@@ -86,7 +87,7 @@ namespace Device
          */
         std::map<std::string, IDevicePlugin *> m_devicePlugins;
         /**
-         * @brief Owns device set pointers indexed by the same plugin ids as the registered plugins.
+         * @brief Caches borrowed device set pointers owned by the registered plugins.
          */
         std::map<std::string, DeviceSet *> m_deviceSets;
     };

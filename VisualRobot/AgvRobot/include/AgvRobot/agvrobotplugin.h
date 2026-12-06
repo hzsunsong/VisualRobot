@@ -1,31 +1,26 @@
 /**
- * @file agvrobot.h
+ * @file agvrobotplugin.h
  * @brief AGV plugin lifecycle and device set factory.
  */
 
-#ifndef AGVROBOT_H
-#define AGVROBOT_H
+#ifndef AGVROBOTPLUGIN_H
+#define AGVROBOTPLUGIN_H
 #include "Pluma/Pluma.hpp"
 #include "cxx/cxx_def.h"
-#include "Device/ideviceplugin.h"
-
-namespace Device
-{
-    class DeviceSet;
-}
+#include "Device/deviceplugin.h"
 
 namespace AgvRobot
 {
     /**
      * @brief Provides the AGV device plugin for the Pluma host.
      */
-    class AgvRobot final : public Device::IDevicePlugin
+    class AgvRobotPlugin final : public Device::DevicePlugin
     {
     public:
         /**
          * @brief Defaults construction and destruction and disables copying and moving.
          */
-        DELETE_CLASS_DEFAULT_OPERATION(AgvRobot);
+        DELETE_CLASS_DEFAULT_OPERATION(AgvRobotPlugin);
 
         /**
          * @brief Gets the unique identifier used to select this plugin.
@@ -40,13 +35,13 @@ namespace AgvRobot
         int initial() override;
 
         /**
-         * @brief Allocates a AgvRobotSet for this plugin.
-         * @return A new device set owned by the caller, or nullptr if allocation fails.
+         * @brief Creates or reuses the AGV device set owned by this plugin.
+         * @return A borrowed device set owned by this plugin, or nullptr if allocation fails.
          */
-        Device::DeviceSet *createDeviceSet() override;
+        Device::DeviceSet *deviceSet() override;
 
         /**
-         * @brief Logs plugin cleanup; the device set is released separately by its owner.
+         * @brief Logs plugin cleanup; the device set is released when this plugin is destroyed.
          * @return The integer value of Device::ErrorCode::NoError.
          */
         int cleanup() override;
@@ -55,7 +50,7 @@ namespace AgvRobot
     /**
      * @brief Declares the provider used by Pluma to instantiate the AGV plugin.
      */
-    PLUMA_INHERIT_PROVIDER(AgvRobot, Device::IDevicePlugin)
+    PLUMA_INHERIT_PROVIDER(AgvRobotPlugin, Device::IDevicePlugin)
 }
 
-#endif // AGVROBOT_H
+#endif // AGVROBOTPLUGIN_H

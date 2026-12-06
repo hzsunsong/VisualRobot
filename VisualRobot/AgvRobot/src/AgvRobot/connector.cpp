@@ -5,7 +5,7 @@
 
 #include "Pluma/Connector.hpp"
 #include "cxx/cxx_def.h"
-#include "agvrobot.h"
+#include "agvrobotplugin.h"
 
 /**
  * @brief Registers this library's device plugin provider with the Pluma host.
@@ -15,7 +15,7 @@
 PLUMA_CONNECTOR
 bool connect(pluma::Host &host)
 {
-    const auto provider{new(std::nothrow) AgvRobot::AgvRobotProvider};
+    const auto provider{new(std::nothrow) AgvRobot::AgvRobotPluginProvider};
 
     CHECK_PTR_RETURN_FALSE(provider)
 

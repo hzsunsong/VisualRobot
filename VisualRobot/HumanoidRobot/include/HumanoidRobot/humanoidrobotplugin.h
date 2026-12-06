@@ -1,31 +1,26 @@
 /**
- * @file humanoidrobot.h
+ * @file humanoidrobotplugin.h
  * @brief Humanoid robot plugin lifecycle and generic device set factory.
  */
 
-#ifndef HUMANOIDROBOT_H
-#define HUMANOIDROBOT_H
+#ifndef HUMANOIDROBOTPLUGIN_H
+#define HUMANOIDROBOTPLUGIN_H
 #include "Pluma/Pluma.hpp"
 #include "cxx/cxx_def.h"
-#include "Device/ideviceplugin.h"
-
-namespace Device
-{
-class DeviceSet;
-}
+#include "Device/deviceplugin.h"
 
 namespace HumanoidRobot
 {
     /**
      * @brief Provides the humanoid robot device plugin for the Pluma host.
      */
-    class HumanoidRobot final : public Device::IDevicePlugin
+    class HumanoidRobotPlugin final : public Device::DevicePlugin
     {
     public:
         /**
          * @brief Defaults construction and destruction and disables copying and moving.
          */
-        DELETE_CLASS_DEFAULT_OPERATION(HumanoidRobot);
+        DELETE_CLASS_DEFAULT_OPERATION(HumanoidRobotPlugin);
 
         /**
          * @brief Gets the unique identifier used to select this plugin.
@@ -40,13 +35,13 @@ namespace HumanoidRobot
         int initial() override;
 
         /**
-         * @brief Allocates a DeviceBase::BaseDeviceSet for this plugin.
-         * @return A new device set owned by the caller, or nullptr if allocation fails.
+         * @brief Creates or reuses the generic device set owned by this plugin.
+         * @return A borrowed device set owned by this plugin, or nullptr if allocation fails.
          */
-        Device::DeviceSet *createDeviceSet() override;
+        Device::DeviceSet *deviceSet() override;
 
         /**
-         * @brief Logs plugin cleanup; the device set is released separately by its owner.
+         * @brief Logs plugin cleanup; the device set is released when this plugin is destroyed.
          * @return The integer value of Device::ErrorCode::NoError.
          */
         int cleanup() override;
@@ -55,7 +50,7 @@ namespace HumanoidRobot
     /**
      * @brief Declares the provider used by Pluma to instantiate the humanoid robot plugin.
      */
-    PLUMA_INHERIT_PROVIDER(HumanoidRobot, Device::IDevicePlugin)
+    PLUMA_INHERIT_PROVIDER(HumanoidRobotPlugin, Device::IDevicePlugin)
 }
 
-#endif // HUMANOIDROBOT_H
+#endif // HUMANOIDROBOTPLUGIN_H

@@ -18,7 +18,7 @@ endif()
 
 add_library(${PROJECT_NAME} SHARED
   src/HumanoidRobot/connector.cpp
-  include/HumanoidRobot/humanoidrobot.h src/HumanoidRobot/humanoidrobot.cpp
+  include/HumanoidRobot/humanoidrobotplugin.h src/HumanoidRobot/humanoidrobotplugin.cpp
 )
 
 target_compile_definitions(${PROJECT_NAME}

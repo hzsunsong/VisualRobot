@@ -15,6 +15,7 @@ add_library(${PROJECT_NAME} SHARED
   include/Device/device_def.h
   include/Device/endpoint.h
   include/Device/ideviceplugin.h src/Device/ideviceplugin.cpp
+  include/Device/deviceplugin.h
   include/Device/device.h
   include/Device/deviceset.h
   include/Device/devicepluginset.h src/Device/devicepluginset.cpp

@@ -19,15 +19,11 @@ namespace
     static constexpr auto PLUGIN_DIR{"plugins/device"};
 
     /**
-     * @brief Destroys a temporary device set and finalizes an initialized plugin.
-     * @param[in,out] deviceSet Device set owned by the current load attempt; may be empty.
+     * @brief Finalizes an initialized plugin that failed registration.
      * @param[in,out] devicePlugin Initialized plugin whose cleanup hook must run before deletion.
      */
-    void finalizeInitializedPlugin(std::unique_ptr<Device::DeviceSet> &deviceSet,
-                                   Device::IDevicePlugin *devicePlugin)
+    void finalizeInitializedPlugin(Device::IDevicePlugin *devicePlugin)
     {
-        deviceSet.reset();
-
         if (static_cast<int>(::Device::ErrorCode::NoError) != devicePlugin->cleanup())
         {
             cxx::logger::error("cleanup the unregistered device plugin failed.devicePlugin:{}",
@@ -50,7 +46,7 @@ cxx::string_list<> Device::DevicePluginSet::loadPlugin()
     m_pluma->acceptProviderType<IDevicePluginProvider>();
     cxx::logger::info("the device plugin loaded.pluginCount: {}",
                       m_pluma->loadFromFolder(PLUGIN_DIR, true));
-    std::vector<IDevicePluginProvider *> providers;
+    auto providers{std::vector<IDevicePluginProvider *>{}};
     m_pluma->getProviders(providers);
     cxx::string_list<> devicePluginIds;
 
@@ -66,7 +62,7 @@ cxx::string_list<> Device::DevicePluginSet::loadPlugin()
         /**
          * @brief Keeps the created plugin owned until both registrations succeed.
          */
-        std::unique_ptr<IDevicePlugin> devicePlugin{provider->create()};
+        auto devicePlugin{std::unique_ptr<IDevicePlugin>{provider->create()}};
 
         if (!devicePlugin)
         {
@@ -102,15 +98,15 @@ cxx::string_list<> Device::DevicePluginSet::loadPlugin()
         }
 
         /**
-         * @brief Keeps the created device set owned until both registrations succeed.
+         * @brief Keeps the borrowed device set registered until both registrations succeed.
          */
-        std::unique_ptr<DeviceSet> deviceSet{devicePlugin->createDeviceSet()};
+        const auto deviceSet{devicePlugin->deviceSet()};
 
         if (!deviceSet)
         {
             cxx::logger::error("create the device set failed.devicePlugin:{}",
                                reinterpret_cast<std::uintptr_t>(devicePlugin.get()));
-            finalizeInitializedPlugin(deviceSet, devicePlugin.get());
+            finalizeInitializedPlugin(devicePlugin.get());
 
             continue;
         }
@@ -120,24 +116,23 @@ cxx::string_list<> Device::DevicePluginSet::loadPlugin()
         if (!pluginInsertResult.second)
         {
             cxx::logger::error("register the device plugin failed.id:{}", id);
-            finalizeInitializedPlugin(deviceSet, devicePlugin.get());
+            finalizeInitializedPlugin(devicePlugin.get());
 
             continue;
         }
 
-        const auto setInsertResult{m_deviceSets.emplace(id, deviceSet.get())};
+        const auto setInsertResult{m_deviceSets.emplace(id, deviceSet)};
 
         if (!setInsertResult.second)
         {
             cxx::logger::error("register the device set failed.id:{}", id);
             m_devicePlugins.erase(pluginInsertResult.first);
-            finalizeInitializedPlugin(deviceSet, devicePlugin.get());
+            finalizeInitializedPlugin(devicePlugin.get());
 
             continue;
         }
 
         devicePlugin.release();
-        deviceSet.release();
 
         /**
          * @brief Records only ids whose plugin and device set were registered successfully.
@@ -193,15 +188,8 @@ void Device::DevicePluginSet::cleanup()
 
 void Device::DevicePluginSet::cleanupPlugin()
 {
-    std::for_each(m_deviceSets.cbegin(), m_deviceSets.cend(), [=](const auto &itor){
-        DeviceSet *deviceSet{itor.second};
-        CHECK_PTR_RETURN(deviceSet)
-
-        DELETE(deviceSet);
-    });
-
     std::for_each(m_devicePlugins.cbegin(), m_devicePlugins.cend(), [=](const auto &itor){
-        IDevicePlugin *devicePlugin{itor.second};
+        auto devicePlugin{itor.second};
         CHECK_PTR_RETURN(devicePlugin)
 
         if (static_cast<int>(::Device::ErrorCode::NoError) != devicePlugin->cleanup())
@@ -213,7 +201,7 @@ void Device::DevicePluginSet::cleanupPlugin()
     });
 
     /**
-     * @brief Unloads plugin code only after registered plugin and device set objects have been deleted.
+     * @brief Unloads plugin code only after plugin objects and their owned device sets have been deleted.
      */
     if (m_pluma)
     {

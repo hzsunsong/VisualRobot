@@ -6,6 +6,7 @@
 #ifndef BASEDEVICESET_H
 #define BASEDEVICESET_H
 #include <map>
+#include <memory>
 #include "Device/device.h"
 #include "Device/deviceset.h"
 #include "devicebase_export.h"
@@ -39,34 +40,34 @@ namespace DeviceBase
          */
         BaseDeviceSet &operator=(BaseDeviceSet &&) = delete;
         /**
-         * @brief Deletes every cached device through its virtual destructor.
+         * @brief Releases cached devices through their owning smart pointers.
          */
         virtual ~BaseDeviceSet();
 
         /**
-         * @brief Reuses a cached device or creates and caches one on first lookup.
+         * @brief Gets a device through the virtual factory that owns the cache.
          * @param[in] deviceId The identifier used as the cache key.
          * @return A borrowed pointer valid until set destruction, or nullptr if creation fails.
          */
         Device::Device *device(Device::DEVICE_ID deviceId) override;
     protected:
         /**
-         * @brief Allocates a generic device; derived sets may override the device type.
+         * @brief Gets a cached generic device or creates and caches one on first lookup.
          * @param[in] deviceId The identifier assigned to the device.
-         * @return A new device for ownership by the cache, or nullptr if allocation fails.
+         * @return A borrowed device owned by the cache, or nullptr if allocation fails.
          */
         Device::Device *createDevice(Device::DEVICE_ID deviceId) override;
-    private:
-        /**
-         * @brief Closes and deletes cached device objects during destruction.
-         * @note Cache entries are not erased; this method must not be used for repeated cleanup.
-         */
-        void cleanup();
 
         /**
-         * @brief Owns one device per identifier; lookup returns borrowed pointers to these objects.
+         * @brief Owns one device per identifier through a smart pointer; derived sets share this cache.
          */
-        std::map<Device::DEVICE_ID, Device::Device *> m_devices;
+        std::map<Device::DEVICE_ID, std::unique_ptr<Device::Device>> m_devices;
+    private:
+        /**
+         * @brief Closes cached devices and clears the owning cache during destruction.
+         * @note Cache entries are erased; this method must not be used for repeated cleanup.
+         */
+        void cleanup();
     };
 }
 

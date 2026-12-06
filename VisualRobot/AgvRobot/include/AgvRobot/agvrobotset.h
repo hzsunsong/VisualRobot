@@ -23,9 +23,9 @@ namespace AgvRobot
 
     protected:
         /**
-         * @brief Allocates an AGV device for the inherited device cache.
-         * @param[in] deviceId The identifier assigned to the new device.
-         * @return A new device owned by the device set, or nullptr if allocation fails.
+         * @brief Gets a cached AGV device or creates and caches one on first lookup.
+         * @param[in] deviceId The identifier assigned to the device.
+         * @return A borrowed device owned by the cache, or nullptr if allocation fails.
          */
         Device::Device *createDevice(Device::DEVICE_ID deviceId) override;
     };

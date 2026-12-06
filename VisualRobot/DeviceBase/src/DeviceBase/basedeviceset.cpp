@@ -4,6 +4,7 @@
  */
 
 #include <algorithm>
+#include <utility>
 #include "cxx/logger.h"
 #include "basedeviceset.h"
 #include "basedevice.h"
@@ -15,34 +16,35 @@ DeviceBase::BaseDeviceSet::~BaseDeviceSet()
 
 Device::Device *DeviceBase::BaseDeviceSet::device(Device::DEVICE_ID deviceId)
 {
-    const auto itor{m_devices.find(deviceId)};
-
-    if (m_devices.cend() != itor) return itor->second;
-
     /**
-     * @brief Creates through the virtual factory so derived sets can supply their own device types.
+     * @brief Delegates lookup and creation to the virtual factory that owns the cache.
      */
-    const auto device{createDevice(deviceId)};
-
-    CHECK_PTR_RETURN_VALUE(device, {})
-
-    m_devices.emplace(deviceId, device);
-
-    return device;
+    return createDevice(deviceId);
 }
 
 Device::Device *DeviceBase::BaseDeviceSet::createDevice(Device::DEVICE_ID deviceId)
 {
-    return new(std::nothrow) BaseDevice{deviceId};
+    const auto itor{m_devices.find(deviceId)};
+
+    if (m_devices.cend() != itor) return itor->second.get();
+
+    auto device{std::unique_ptr<Device::Device>{new(std::nothrow) BaseDevice{deviceId}}};
+    const auto devicePtr{device.get()};
+
+    CHECK_PTR_RETURN_VALUE(devicePtr, {})
+
+    m_devices.emplace(deviceId, std::move(device));
+
+    return devicePtr;
 }
 
 /**
- * @brief Closes and deletes each cached device during destruction; entries are not erased for reuse.
+ * @brief Closes cached devices before their owning smart pointers release them.
  */
 void DeviceBase::BaseDeviceSet::cleanup()
 {
     std::for_each(m_devices.cbegin(), m_devices.cend(), [](const auto &itor){
-        auto device{itor.second};
+        const auto device{itor.second.get()};
 
         CHECK_PTR_RETURN(device)
 
@@ -50,7 +52,7 @@ void DeviceBase::BaseDeviceSet::cleanup()
         {
             cxx::logger::error("close the device failed.id:{}", device->id());
         }
-
-        DELETE(device);
     });
+
+    m_devices.clear();
 }

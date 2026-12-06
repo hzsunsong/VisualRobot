@@ -5,7 +5,7 @@
 
 #include "Pluma/Connector.hpp"
 #include "cxx/cxx_def.h"
-#include "humanoidrobot.h"
+#include "humanoidrobotplugin.h"
 
 /**
  * @brief Registers this library's device plugin provider with the Pluma host.
@@ -15,7 +15,7 @@
 PLUMA_CONNECTOR
 bool connect(pluma::Host &host)
 {
-    const auto provider{new(std::nothrow) HumanoidRobot::HumanoidRobotProvider};
+    const auto provider{new(std::nothrow) HumanoidRobot::HumanoidRobotPluginProvider};
 
     CHECK_PTR_RETURN_FALSE(provider)
 
