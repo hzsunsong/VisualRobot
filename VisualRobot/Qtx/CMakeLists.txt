@@ -44,3 +44,13 @@ target_link_libraries(${PROJECT_NAME}
 
 include(${CMAKE_CURRENT_LIST_DIR}/../cmake/GenerateConfigPackage.cmake)
 generate_config_package()
+
+# @brief Keep the runtime dependency next to the application executable.
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/${APPLICATION_DIR}")
+add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:${PROJECT_NAME}>"
+        "${CMAKE_BINARY_DIR}/${APPLICATION_DIR}"
+    VERBATIM
+)
+

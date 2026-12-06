@@ -5,6 +5,7 @@
 
 import QtQuick
 import QtQuick.Layouts
+import QuickKit 1.0
 import QuickTheme 1.0
 
 Item {
@@ -22,8 +23,13 @@ Item {
     /** @brief Index of the active page, or -1 when no page is selected. */
     readonly property int currentIndex: listView.currentIndex
 
-    /** @brief Total number of rail entries, including separators. */
-    readonly property int count: listModel.count
+    /** @brief Total number of rail items, including separators. */
+    readonly property int count: tabModel.count
+
+    /** @brief Typed model that owns rail items and their page components. */
+    TabViewModel {
+        id: tabModel
+    }
 
     /**
      * @brief Adds a page tab to the end of the rail.
@@ -43,16 +49,16 @@ Item {
     }
 
     /**
-     * @brief Clears all rail entries and pages.
+     * @brief Clears all rail items and pages.
      */
     function clear() : void {
         __private.clear()
     }
 
     /**
-     * @brief Returns the page component associated with an entry.
+     * @brief Returns the page component associated with an item.
      * @param[in] index Zero-based rail index.
-     * @return The page component, or null when the entry is missing or a separator.
+     * @return The page component, or null when the item is missing or a separator.
      */
     function get(index : int) : Component {
         return __private.get(index)
@@ -78,19 +84,19 @@ Item {
     }
 
     /**
-     * @brief Reorders a range of rail entries and their pages.
+     * @brief Reorders a range of rail items and their pages.
      * @param[in] from Source index of the range.
      * @param[in] to Destination index of the range.
-     * @param[in] n Number of entries to move.
+     * @param[in] n Number of items to move.
      */
     function move(from : int, to : int, n : int) : void {
         __private.move(from, to, n)
     }
 
     /**
-     * @brief Removes a range of rail entries and their pages.
+     * @brief Removes a range of rail items and their pages.
      * @param[in] index First index to remove.
-     * @param[in] n Number of entries to remove.
+     * @param[in] n Number of items to remove.
      */
     function remove(index : int, n : int) : void {
         __private.remove(index, n)
@@ -148,9 +154,7 @@ Item {
         clip: true
         interactive: false
 
-        model: ListModel {
-            id: listModel
-        }
+        model: tabModel
 
         delegate: Item {
             implicitWidth: listView.implicitWidth
@@ -198,9 +202,7 @@ Item {
         currentIndex: listView.currentIndex
 
         Repeater {
-            model: ListModel {
-                id: pageModel
-            }
+            model: tabModel
 
             delegate: Loader {
                 sourceComponent: model.page
@@ -214,19 +216,19 @@ Item {
         /** @brief Width of the navigation rail panel in design units. */
         readonly property real tabBarWidth: QuickKitDef.dp(64)
 
-        /** @brief Horizontal padding between rail entries and rail edges in design units. */
+        /** @brief Horizontal padding between rail items and rail edges in design units. */
         readonly property real railPaddingHorizontal: QuickKitDef.dp(7)
 
-        /** @brief Top padding applied to the entry list in design units. */
+        /** @brief Top padding applied to the item list in design units. */
         readonly property real railPaddingTop: QuickKitDef.dp(10)
 
-        /** @brief Bottom padding applied to the entry list in design units. */
+        /** @brief Bottom padding applied to the item list in design units. */
         readonly property real railPaddingBottom: QuickKitDef.dp(8)
 
-        /** @brief Preferred height of a page entry in design units, sized to contain scaled content. */
+        /** @brief Preferred height of a page item in design units, sized to contain scaled content. */
         readonly property real tabBarHeight: QuickKitDef.dp(60)
 
-        /** @brief Height reserved for a separator entry in design units. */
+        /** @brief Height reserved for a separator item in design units. */
         readonly property real separatorHeight: QuickKitDef.dp(17)
 
         /** @brief Thickness of a separator line in design units. */
@@ -248,40 +250,39 @@ Item {
         readonly property color separatorColor: QuickTheme.token("color.outlineVariant")
 
         /**
-         * @brief Implements appending a page tab to the end of the rail.
+         * @brief Implements appending a page item to the end of the rail.
          * @param[in] icon Resource path of the tab icon.
          * @param[in] text Display text of the tab.
          * @param[in] page Component rendered when the tab is active.
          */
         function append(icon : string, text : string, page : Component) : void {
-            __private.insertEntry(listModel.count, false, icon, text, page)
+            __private.insertItem(tabModel.count, false, icon, text, page)
         }
 
         /**
          * @brief Implements appending a separator to the end of the rail.
          */
         function appendSeparator() : void {
-            __private.insertEntry(listModel.count, true, "", "", null)
+            __private.insertItem(tabModel.count, true, "", "", null)
         }
 
         /**
-         * @brief Implements clearing all rail entries and pages.
+         * @brief Implements clearing all rail items and pages.
          */
         function clear() : void {
-            listModel.clear()
-            pageModel.clear()
+            tabModel.clear()
             listView.currentIndex = -1
         }
 
         /**
-         * @brief Implements lookup of the page component associated with an entry.
+         * @brief Implements lookup of the page component associated with an item.
          * @param[in] index Zero-based rail index.
-         * @return The page component, or null when the entry is missing or a separator.
+         * @return The page component, or null when the item is missing or a separator.
          */
         function get(index : int) : Component {
-            if (index < 0 || index >= pageModel.count) return null
+            if (index < 0 || index >= tabModel.count) return null
 
-            const object = pageModel.get(index)
+            const object = tabModel.get(index)
 
             if (null === object || undefined === object) return null
 
@@ -289,14 +290,14 @@ Item {
         }
 
         /**
-         * @brief Implements inserting a page tab at the given rail index.
+         * @brief Implements inserting a page item at the given rail index.
          * @param[in] index Zero-based insertion index.
          * @param[in] icon Resource path of the tab icon.
          * @param[in] text Display text of the tab.
          * @param[in] page Component rendered when the tab is active.
          */
         function insert(index : int, icon : string, text : string, page : Component) : void {
-            __private.insertEntry(index, false, icon, text, page)
+            __private.insertItem(index, false, icon, text, page)
         }
 
         /**
@@ -304,35 +305,43 @@ Item {
          * @param[in] index Zero-based insertion index.
          */
         function insertSeparator(index : int) : void {
-            __private.insertEntry(index, true, "", "", null)
+            __private.insertItem(index, true, "", "", null)
         }
 
         /**
-         * @brief Implements reordering a range of rail entries and their pages.
+         * @brief Implements reordering a range of rail items and their pages.
          * @param[in] from Source index of the range.
          * @param[in] to Destination index of the range.
-         * @param[in] n Number of entries to move.
+         * @param[in] n Number of items to move.
          */
         function move(from : int, to : int, n : int) : void {
             if (from < 0 || to < 0 || n <= 0) return
 
-            if (from + n > listModel.count || to + n > listModel.count) return
+            if (from + n > tabModel.count || to + n > tabModel.count) return
 
-            listModel.move(from, to, n)
-            pageModel.move(from, to, n)
+            if (!tabModel.move(from, to, n)) {
+                console.warn("Failed to move tab items:", from, to, n)
+
+                return
+            }
+
             __private.normalizeCurrentIndex()
         }
 
         /**
-         * @brief Implements removing a range of rail entries and their pages.
+         * @brief Implements removing a range of rail items and their pages.
          * @param[in] index First index to remove.
-         * @param[in] n Number of entries to remove.
+         * @param[in] n Number of items to remove.
          */
         function remove(index : int, n : int) : void {
-            if (index < 0 || n <= 0 || index + n > listModel.count) return
+            if (index < 0 || n <= 0 || index + n > tabModel.count) return
 
-            listModel.remove(index, n)
-            pageModel.remove(index, n)
+            if (!tabModel.remove(index, n)) {
+                console.warn("Failed to remove tab items:", index, n)
+
+                return
+            }
+
             __private.normalizeCurrentIndex()
         }
 
@@ -341,28 +350,40 @@ Item {
          * @param[in] index Zero-based rail index.
          */
         function setCurrentIndex(index : int) : void {
-            if (index < 0 || index >= listModel.count) return
+            if (index < 0 || index >= tabModel.count) return
 
-            if (listModel.get(index).isSeparator) return
+            const item = tabModel.get(index)
+
+            if (null === item || undefined === item || item.isSeparator) return
 
             listView.currentIndex = index
         }
 
         /**
-         * @brief Inserts one rail entry while keeping both models synchronized.
+         * @brief Inserts one rail item and its page component into the shared model.
          * @param[in] index Zero-based insertion index.
-         * @param[in] isSeparator Whether the entry is a visual separator.
+         * @param[in] isSeparator Whether the item is a visual separator.
          * @param[in] icon Resource path of the tab icon.
          * @param[in] text Display text of the tab.
          * @param[in] page Component rendered when the tab is active.
          */
-        function insertEntry(index : int, isSeparator : bool, icon : string, text : string, page : Component) : void {
-            if (index < 0 || index > listModel.count) return
+        function insertItem(index : int, isSeparator : bool, icon : string, text : string, page : Component) : void {
+            if (index < 0 || index > tabModel.count) return
 
-            const isFirstPage = (0 === listModel.count && !isSeparator)
+            const isFirstPage = (0 === tabModel.count && !isSeparator)
 
-            listModel.insert(index, {"isSeparator" : isSeparator, "icon" : icon, "text" : text})
-            pageModel.insert(index, {"page" : page})
+            const inserted = tabModel.insert(index, {
+                "isSeparator" : isSeparator,
+                "icon" : icon,
+                "text" : text,
+                "page" : page
+            })
+
+            if (!inserted) {
+                console.warn("Failed to insert tab item at index:", index)
+
+                return
+            }
 
             if (isFirstPage) listView.currentIndex = 0
 
@@ -370,37 +391,41 @@ Item {
         }
 
         /**
-         * @brief Finds the first page entry in the given index range.
+         * @brief Finds the first page item in the given index range.
          * @param[in] from First index to inspect.
          * @param[in] to Index immediately after the last index to inspect.
          * @return The matching index, or -1 when the range has no page.
          */
         function findFirstPage(from : int, to : int) : int {
             for (let i = from; i < to; ++i) {
-                if (!listModel.get(i).isSeparator) return i
+                const item = tabModel.get(i)
+
+                if (null !== item && undefined !== item && !item.isSeparator) return i
             }
 
             return -1
         }
 
         /**
-         * @brief Finds the last page entry before the given index.
+         * @brief Finds the last page item before the given index.
          * @param[in] from First index to inspect, searching backwards.
          * @return The matching index, or -1 when no page is found.
          */
         function findLastPage(from : int) : int {
             for (let i = from; i >= 0; --i) {
-                if (!listModel.get(i).isSeparator) return i
+                const item = tabModel.get(i)
+
+                if (null !== item && undefined !== item && !item.isSeparator) return i
             }
 
             return -1
         }
 
         /**
-         * @brief Moves the current index to the nearest valid page entry.
+         * @brief Moves the current index to the nearest valid page item.
          */
         function normalizeCurrentIndex() : void {
-            if (0 === listModel.count) {
+            if (0 === tabModel.count) {
                 listView.currentIndex = -1
 
                 return
@@ -408,15 +433,17 @@ Item {
 
             const current = listView.currentIndex
 
-            if (current < 0 || current >= listModel.count) {
-                listView.currentIndex = __private.findFirstPage(0, listModel.count)
+            if (current < 0 || current >= tabModel.count) {
+                listView.currentIndex = __private.findFirstPage(0, tabModel.count)
 
                 return
             }
 
-            if (!listModel.get(current).isSeparator) return
+            const item = tabModel.get(current)
 
-            const forward = __private.findFirstPage(current + 1, listModel.count)
+            if (null === item || undefined === item || !item.isSeparator) return
+
+            const forward = __private.findFirstPage(current + 1, tabModel.count)
             listView.currentIndex = forward >= 0 ? forward : __private.findLastPage(current - 1)
         }
 

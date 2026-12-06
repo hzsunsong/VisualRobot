@@ -1,6 +1,6 @@
 /**
  * @file abstractlistmodel_p.cpp
- * @brief Entry storage updates enclosed in Qt model notifications.
+ * @brief Item storage updates enclosed in Qt model notifications.
  */
 
 #include <algorithm>
@@ -11,7 +11,7 @@
 #include "cxx/cxx_kit.h"
 #include "abstractlistmodel_p.h"
 
-bool Qtx::AbstractListModelPrivate::insert(std::unique_ptr<cxx::list_item> &&item)
+bool Qtx::AbstractListModelPrivate::insert(int row, std::unique_ptr<cxx::list_item> &&item)
 {
     Q_Q(AbstractListModel);
 
@@ -19,59 +19,140 @@ bool Qtx::AbstractListModelPrivate::insert(std::unique_ptr<cxx::list_item> &&ite
 
     CHECK_PTR_RETURN_FALSE(item)
 
-    const auto id{item->id};
-    const auto itor{itemsT.find(id)};
+    const auto size{items.size()};
 
-    if (itemsT.cend() != itor) return false;
+    if (row < 0 || static_cast<std::size_t>(row) > size)
+    {
+        spdlog::error("AbstractListModelPrivate::insert: row {} is outside [0, {}].",
+                      row, size);
+
+        return false;
+    }
+
+    const auto id{item->id};
+
+    if (itemsT.cend() != itemsT.find(id))
+    {
+        spdlog::error("AbstractListModelPrivate::insert: duplicate id {}.", id);
+
+        return false;
+    }
 
     /** @brief Keep both row indexes and the resulting row count representable as int. */
     constexpr auto maxRows{std::numeric_limits<int>::max()};
 
-    if (items.size() >= static_cast<std::size_t>(maxRows)) return false;
+    if (size >= static_cast<std::size_t>(maxRows))
+    {
+        spdlog::error("AbstractListModelPrivate::insert: row limit {} reached.", maxRows);
 
-    const auto row{static_cast<int>(items.size())};
+        return false;
+    }
+
     q->beginInsertRows({}, row, row);
     const auto itemT{item.get()};
-    items.emplace_back(std::move(item));
-    const auto [itor3, inserted]{itemsT.try_emplace(id, itemT)};
+    items.insert(items.begin() + row, std::move(item));
+    const auto insertedPair{itemsT.try_emplace(id, itemT)};
     q->endInsertRows();
 
-    if (!inserted) return false;
+    if (!insertedPair.second)
+    {
+        spdlog::error("AbstractListModelPrivate::insert: failed to index id {}.", id);
+
+        return false;
+    }
+
+    emit q->countChanged();
 
     return true;
 }
 
-bool Qtx::AbstractListModelPrivate::remove(uint64_t id)
+bool Qtx::AbstractListModelPrivate::remove(int row, int count)
 {
     Q_Q(AbstractListModel);
 
     CHECK_PTR_RETURN_FALSE(q)
 
-    const auto itor{std::find_if(items.cbegin(), items.cend(), [&](const auto &item_t){
-        CHECK_PTR_RETURN_FALSE(item_t)
+    const auto size{items.size()};
 
-        const auto id2{item_t->id};
+    if (row < 0 || count <= 0 || static_cast<std::size_t>(row) >= size
+        || static_cast<std::size_t>(count) > size - static_cast<std::size_t>(row))
+    {
+        spdlog::error("AbstractListModelPrivate::remove: invalid range row {}, count {}, size {}.",
+                      row, count, size);
 
-        return id2 == id;
-    })};
+        return false;
+    }
 
-    if (items.cend() == itor) return false;
+    const auto first{items.begin() + row};
+    const auto last{first + count};
+    q->beginRemoveRows({}, row, row + count - 1);
 
-    const auto itor2{itemsT.find(id)};
+    for (auto itor{first}; itor != last; ++itor)
+    {
+        if (!*itor)
+        {
+            spdlog::error("AbstractListModelPrivate::remove: null item in range.");
 
-    if (itemsT.cend() == itor2) return false;
+            continue;
+        }
 
-    /** @brief The insertion limit guarantees a safe conversion for existing rows. */
-    const auto row{static_cast<int>(std::distance(items.cbegin(), itor))};
-    q->beginRemoveRows({}, row, row);
-    items.erase(itor);
-    itemsT.erase(itor2);
+        itemsT.erase((*itor)->id);
+    }
+
+    items.erase(first, last);
     q->endRemoveRows();
+
+    emit q->countChanged();
 
     return true;
 }
 
-bool Qtx::AbstractListModelPrivate::update(const cxx::item *item)
+bool Qtx::AbstractListModelPrivate::move(int from, int to, int count)
+{
+    Q_Q(AbstractListModel);
+
+    CHECK_PTR_RETURN_FALSE(q)
+
+    const auto size{static_cast<int>(items.size())};
+
+    if (from < 0 || to < 0 || count <= 0 || from > size - count || to > size - count)
+    {
+        spdlog::error("AbstractListModelPrivate::move: invalid range from {}, to {}, count {}, size {}.",
+                      from, to, count, size);
+
+        return false;
+    }
+
+    if (from == to) return true;
+
+    /** @brief Qt treats the destination child as the row before which items are reinserted. */
+    const auto destination{to > from ? to + count : to};
+
+    if (!q->beginMoveRows({}, from, from + count - 1, {}, destination))
+    {
+        spdlog::error("AbstractListModelPrivate::move: beginMoveRows rejected range {}..{} to {}.",
+                      from, from + count - 1, destination);
+
+        return false;
+    }
+
+    if (from < to)
+    {
+        std::rotate(items.begin() + from, items.begin() + from + count,
+                    items.begin() + to + count);
+    }
+    else
+    {
+        std::rotate(items.begin() + to, items.begin() + from,
+                    items.begin() + from + count);
+    }
+
+    q->endMoveRows();
+
+    return true;
+}
+
+bool Qtx::AbstractListModelPrivate::set(const cxx::list_item *item)
 {
     Q_Q(AbstractListModel);
 
@@ -80,34 +161,59 @@ bool Qtx::AbstractListModelPrivate::update(const cxx::item *item)
     CHECK_PTR_RETURN_FALSE(item)
 
     const auto id{item->id};
-    const auto itor{std::find_if(items.begin(), items.end(), [&](const auto &item_t){
-        CHECK_PTR_RETURN_FALSE(item_t)
+    const auto itorT{itemsT.find(id)};
 
-        const auto id2{item_t->id};
+    if (itemsT.cend() == itorT)
+    {
+        spdlog::error("AbstractListModelPrivate::set: id {} is not indexed.", id);
 
-        return id2 == id;
+        return false;
+    }
+
+    const auto itor{std::find_if(items.begin(), items.end(), [&](const auto &itemT){
+        if (!itemT) return false;
+
+        return itemT->id == id;
     })};
 
-    if (items.end() == itor) return false;
+    if (items.end() == itor)
+    {
+        spdlog::error("AbstractListModelPrivate::set: id {} has no owned item.", id);
 
-    const auto itor2{itemsT.find(id)};
+        return false;
+    }
 
-    if (itemsT.cend() == itor2) return false;
+    if (itor->get() != itorT->second)
+    {
+        spdlog::error("AbstractListModelPrivate::set: index mismatch for id {}.", id);
 
-    /** @brief Clone with the stored entry's dynamic type; the copy keeps the source ID. */
-    auto itemT{(*itor)->clone(item)};
+        return false;
+    }
 
-    CHECK_PTR_RETURN_FALSE(itemT)
+    /** @brief Clone with the stored item's dynamic type; the copy keeps the source ID. */
+    auto replacement{(*itor)->clone(item)};
 
-    /** @brief Stored entries are list_item or derived, so a successful clone is one too. */
-    const auto itemT2{dynamic_cast<cxx::list_item *>(itemT.get())};
+    if (!replacement)
+    {
+        spdlog::error("AbstractListModelPrivate::set: clone failed for id {}.", id);
 
-    CHECK_PTR_RETURN_FALSE(itemT2)
+        return false;
+    }
 
-    /** @brief Re-point the ID index before the owning pointer destroys the replaced entry. */
-    itemsT[id] = itemT2;
-    (void)itemT.release();
-    *itor = std::unique_ptr<cxx::list_item>{itemT2};
+    /** @brief Stored items are list_item or derived, so a successful clone is one too. */
+    const auto replacementItem{dynamic_cast<cxx::list_item *>(replacement.get())};
+
+    if (!replacementItem)
+    {
+        spdlog::error("AbstractListModelPrivate::set: clone for id {} is not a list_item.", id);
+
+        return false;
+    }
+
+    /** @brief Re-point the ID index before the owning pointer destroys the replaced item. */
+    itemsT[id] = replacementItem;
+    (void)replacement.release();
+    *itor = std::unique_ptr<cxx::list_item>{replacementItem};
 
     /** @brief The insertion limit guarantees a safe conversion for existing rows. */
     const auto row{static_cast<int>(std::distance(items.begin(), itor))};
@@ -129,4 +235,6 @@ void Qtx::AbstractListModelPrivate::clear()
     cxx::free(items);
     cxx::free(itemsT);
     q->endResetModel();
+
+    emit q->countChanged();
 }

@@ -9,8 +9,19 @@ set(CMAKE_AUTORCC ON)
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/${PLUGINS_DIR}")
 set(QT_QML_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/${PLUGINS_DIR}")
 
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core Quick)
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Quick)
+find_package(QT NAMES Qt6 REQUIRED COMPONENTS Core Quick Qml)
+find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Quick Qml)
+
+set(cxx_DIR "${SHARE_LIB_DIR}/cmake")
+set(Qtx_DIR "${SHARE_LIB_DIR}/cmake")
+
+if(NOT TARGET cxx::cxx)
+    find_package(cxx CONFIG REQUIRED)
+endif()
+
+if(NOT TARGET Qtx::Qtx)
+    find_package(Qtx CONFIG REQUIRED)
+endif()
 
 # @brief Opt in to the Qt 6 QML module resource prefix behavior.
 qt_policy(SET QTP0001 NEW)
@@ -25,6 +36,11 @@ qt_add_library(${PROJECT_NAME} SHARED)
 qt_add_qml_module(${PROJECT_NAME}
     URI ${PROJECT_NAME}
     VERSION 1.0
+    SOURCES
+        include/QuickKit/quickkit_def.h
+        include/QuickKit/tabview_item.h
+        include/QuickKit/tabviewmodel.h
+        src/QuickKit/tabviewmodel.cpp
     DEPENDENCIES
         TARGET QuickTheme
     RESOURCES
@@ -51,12 +67,17 @@ target_compile_definitions(${PROJECT_NAME}
 target_include_directories(${PROJECT_NAME}
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/include/QuickKit
 )
 
 target_link_libraries(${PROJECT_NAME}
     PRIVATE
         Qt${QT_VERSION_MAJOR}::Core
+        Qt${QT_VERSION_MAJOR}::Qml
         Qt${QT_VERSION_MAJOR}::Quick
+        cxx::cxx
+        Qtx::Qtx
 )
 
 # @brief Deploy the backing shared library next to the executable.
