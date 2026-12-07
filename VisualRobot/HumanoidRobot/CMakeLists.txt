@@ -31,7 +31,7 @@ target_include_directories(${PROJECT_NAME}
     ${CMAKE_CURRENT_LIST_DIR}/include/${PROJECT_NAME}
     ${CMAKE_CURRENT_LIST_DIR}/src/${PROJECT_NAME}
     ${CMAKE_CURRENT_LIST_DIR}/../${SHARE_DIR}/include
-    ${CMAKE_CURRENT_LIST_DIR}/../Pluma-1.1/include
+    ${THIRDPARTY_SOURCE_DIR}/Pluma-1.1/include
     ${CMAKE_CURRENT_LIST_DIR}/../Device/include
 )
 

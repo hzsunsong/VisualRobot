@@ -14,6 +14,8 @@ set(CMAKE_DEBUG_POSTFIX "d")
 
 set(SHARE_DIR "share")
 set(SHARE_LIB_DIR "${CMAKE_CURRENT_LIST_DIR}/../${SHARE_DIR}")
+# @brief Root directory for third-party source trees.
+set(THIRDPARTY_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../3rdparty")
 set(THIRDPARTY_DIR "")
 set(APPLICATION_DIR "Application")
 set(PLUGINS_DIR_NAME "plugins")
@@ -39,7 +41,7 @@ else()
 endif()
 
 # @brief Build spdlog from source so its runtime library and STL ABI match the active configuration.
-set(SPDLOG_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../3rdparty/spdlog")
+set(SPDLOG_SOURCE_DIR "${THIRDPARTY_SOURCE_DIR}/spdlog")
 set(SPDLOG_MASTER_PROJECT OFF)
 set(SPDLOG_BUILD_ALL OFF)
 set(SPDLOG_BUILD_SHARED OFF)
@@ -51,7 +53,9 @@ set(SPDLOG_BUILD_BENCH OFF)
 set(SPDLOG_INSTALL ON)
 add_subdirectory(${SPDLOG_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/spdlog)
 
-add_subdirectory(Pluma-1.1)
+# @brief Build Pluma from the unified third-party source directory.
+set(PLUMA_SOURCE_DIR "${THIRDPARTY_SOURCE_DIR}/Pluma-1.1")
+add_subdirectory(${PLUMA_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/Pluma-1.1)
 add_subdirectory(cxx)
 add_subdirectory(Qtx)
 add_subdirectory(QuickTheme)
