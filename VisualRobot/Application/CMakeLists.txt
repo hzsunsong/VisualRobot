@@ -12,16 +12,11 @@ file(MAKE_DIRECTORY
 )
 
 set(APP_NAME "VisualRobot")
-set(spdlog_DIR "${THIRDPARTY_DIR}/spdlog/lib/cmake/spdlog")
 set(cxx_DIR "${SHARE_LIB_DIR}/cmake")
 set(Device_DIR "${SHARE_LIB_DIR}/cmake")
 set(Ui_DIR "${SHARE_LIB_DIR}/cmake")
 
 find_package(Qt6 REQUIRED COMPONENTS Quick)
-
-if(NOT TARGET spdlog::spdlog)
-    find_package(spdlog CONFIG REQUIRED)
-endif()
 
 if(NOT TARGET cxx::cxx)
     find_package(cxx CONFIG REQUIRED)

@@ -5,9 +5,6 @@ cmake_minimum_required(VERSION ${MINIMUM_CMAKE_VERSION})
 
 project(cxx VERSION ${PROJECT_VERSION} LANGUAGES CXX)
 
-set(spdlog_DIR "${THIRDPARTY_DIR}/spdlog/lib/cmake/spdlog")
-find_package(spdlog CONFIG REQUIRED)
-
 add_library(${PROJECT_NAME} SHARED
   include/cxx/cxx_def.h
   include/cxx/guard_thread.hpp
