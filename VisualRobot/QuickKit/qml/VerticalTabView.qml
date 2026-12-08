@@ -110,6 +110,15 @@ Item {
         __private.setCurrentIndex(index)
     }
 
+    /**
+     * @brief Updates the display text of an existing rail item.
+     * @param[in] index Zero-based rail index.
+     * @param[in] text New display text.
+     */
+    function setText(index : int, text : string) : void {
+        __private.setText(index, text)
+    }
+
     Component.onCompleted: {
         __private.updateLayout()
         __private.normalizeCurrentIndex()
@@ -357,6 +366,21 @@ Item {
             if (null === item || undefined === item || item.isSeparator) return
 
             listView.currentIndex = index
+        }
+
+        /**
+         * @brief Implements updating the display text of a rail item.
+         * @param[in] index Zero-based rail index.
+         * @param[in] text New display text.
+         */
+        function setText(index : int, text : string) : void {
+            if (index < 0 || index >= tabModel.count) return
+
+            if (!tabModel.setText(index, text)) {
+                console.warn("Failed to update tab item text:", index)
+
+                return
+            }
         }
 
         /**

@@ -1,7 +1,7 @@
 # @file CMakeLists.txt
 # @brief Configures shared build settings and adds utility, device, UI, and application targets.
 
-set(MINIMUM_CMAKE_VERSION 3.16)
+set(MINIMUM_CMAKE_VERSION 3.19)
 set(PROJECT_VERSION 1.0.0)
 
 cmake_minimum_required(VERSION ${MINIMUM_CMAKE_VERSION})

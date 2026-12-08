@@ -18,7 +18,7 @@ QString Map::MapPlugin::id() const
 
 Ui::UiDescriptor Map::MapPlugin::descriptor() const
 {
-    return Ui::UiDescriptor{QObject::tr("Map"),
+    return Ui::UiDescriptor{tr("Map"),
                             "qrc:/Map/image/map.svg",
                             ""};
 }

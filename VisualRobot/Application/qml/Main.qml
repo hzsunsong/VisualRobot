@@ -189,6 +189,178 @@ ApplicationWindow {
                 onTriggered: __private.selectTheme(__private.lightThemeName)
             }
         }
+
+        Menu {
+            id: languageMenu
+
+            title: qsTr("Language")
+
+            onAboutToShow: __private.syncLanguageSelection()
+
+            topInset: 0
+            bottomInset: 0
+            leftInset: 0
+            rightInset: 0
+
+            /**
+             * @brief Computes the widest menu item width so the popup adapts to its content.
+             * @return The largest implicit item width, or zero when the menu has no items.
+             */
+            readonly property real contentImplicitWidth: {
+                let widestItemWidth = 0
+
+                for (let i = 0; i < count; ++i) {
+                    const menuItem = itemAt(i)
+
+                    if (menuItem) widestItemWidth = Math.max(widestItemWidth, menuItem.implicitWidth)
+                }
+
+                return widestItemWidth
+            }
+
+            background: Rectangle {
+                implicitWidth: languageMenu.contentImplicitWidth + languageMenu.leftPadding + languageMenu.rightPadding
+
+                color: __private.menuBackground
+                border {
+                    color: __private.menuBorder
+                    width: QuickKitDef.dp(1)
+                }
+            }
+
+            /** @brief Restricts the built-in language choices to a single checked item. */
+            ActionGroup {
+                id: languageActionGroup
+
+                exclusive: true
+            }
+
+            MenuItem {
+                id: simplifiedChineseMenuItem
+
+                text: "简体中文"
+                checkable: true
+                ActionGroup.group: languageActionGroup
+
+                leftPadding: QuickKitDef.dp(12)
+                rightPadding: QuickKitDef.dp(12)
+
+                font {
+                    pixelSize: __private.menuFontPixelSize
+                }
+
+                palette {
+                    windowText: simplifiedChineseMenuItem.checked ? __private.menuItemSelectedForeground
+                                                                  : __private.menuItemForeground
+                    text: simplifiedChineseMenuItem.checked ? __private.menuItemSelectedForeground
+                                                            : __private.menuItemForeground
+                }
+
+                background: Rectangle {
+                    color: simplifiedChineseMenuItem.checked ? __private.menuItemSelectedBackground
+                                                             : (simplifiedChineseMenuItem.hovered ? __private.menuItemHoveredBackground
+                                                                                                  : __private.menuItemBackground)
+                }
+
+                indicator: Rectangle {
+                    x: simplifiedChineseMenuItem.leftPadding
+                    y: simplifiedChineseMenuItem.topPadding + (simplifiedChineseMenuItem.availableHeight - height) / 2
+
+                    width: QuickKitDef.dp(8)
+                    height: QuickKitDef.dp(8)
+                    implicitWidth: width
+                    implicitHeight: height
+                    color: __private.menuItemIndicator
+                    visible: simplifiedChineseMenuItem.checked
+                }
+
+                onTriggered: __private.selectLocale(__private.simplifiedChineseLocaleName)
+            }
+
+            MenuItem {
+                id: traditionalChineseMenuItem
+
+                text: "繁體中文"
+                checkable: true
+                ActionGroup.group: languageActionGroup
+
+                leftPadding: QuickKitDef.dp(12)
+                rightPadding: QuickKitDef.dp(12)
+
+                font {
+                    pixelSize: __private.menuFontPixelSize
+                }
+
+                palette {
+                    windowText: traditionalChineseMenuItem.checked ? __private.menuItemSelectedForeground
+                                                                   : __private.menuItemForeground
+                    text: traditionalChineseMenuItem.checked ? __private.menuItemSelectedForeground
+                                                             : __private.menuItemForeground
+                }
+
+                background: Rectangle {
+                    color: traditionalChineseMenuItem.checked ? __private.menuItemSelectedBackground
+                                                             : (traditionalChineseMenuItem.hovered ? __private.menuItemHoveredBackground
+                                                                                                  : __private.menuItemBackground)
+                }
+
+                indicator: Rectangle {
+                    x: traditionalChineseMenuItem.leftPadding
+                    y: traditionalChineseMenuItem.topPadding + (traditionalChineseMenuItem.availableHeight - height) / 2
+
+                    width: QuickKitDef.dp(8)
+                    height: QuickKitDef.dp(8)
+                    implicitWidth: width
+                    implicitHeight: height
+                    color: __private.menuItemIndicator
+                    visible: traditionalChineseMenuItem.checked
+                }
+
+                onTriggered: __private.selectLocale(__private.traditionalChineseLocaleName)
+            }
+
+            MenuItem {
+                id: englishMenuItem
+
+                text: "English"
+                checkable: true
+                ActionGroup.group: languageActionGroup
+
+                leftPadding: QuickKitDef.dp(12)
+                rightPadding: QuickKitDef.dp(12)
+
+                font {
+                    pixelSize: __private.menuFontPixelSize
+                }
+
+                palette {
+                    windowText: englishMenuItem.checked ? __private.menuItemSelectedForeground
+                                                        : __private.menuItemForeground
+                    text: englishMenuItem.checked ? __private.menuItemSelectedForeground
+                                                  : __private.menuItemForeground
+                }
+
+                background: Rectangle {
+                    color: englishMenuItem.checked ? __private.menuItemSelectedBackground
+                                                   : (englishMenuItem.hovered ? __private.menuItemHoveredBackground
+                                                                              : __private.menuItemBackground)
+                }
+
+                indicator: Rectangle {
+                    x: englishMenuItem.leftPadding
+                    y: englishMenuItem.topPadding + (englishMenuItem.availableHeight - height) / 2
+
+                    width: QuickKitDef.dp(8)
+                    height: QuickKitDef.dp(8)
+                    implicitWidth: width
+                    implicitHeight: height
+                    color: __private.menuItemIndicator
+                    visible: englishMenuItem.checked
+                }
+
+                onTriggered: __private.selectLocale(__private.englishLocaleName)
+            }
+        }
     }
 
     onWidthChanged: {
@@ -202,6 +374,10 @@ ApplicationWindow {
     Component.onCompleted: {
         __private.updateScaleFactor()
         __private.syncThemeSelection()
+        I18nSet.initialize(__private.supportedLocales,
+                           __private.englishLocaleName,
+                           __private.qmPathTemplate)
+        __private.syncLanguageSelection()
     }
 
     VerticalTabView {
@@ -211,6 +387,15 @@ ApplicationWindow {
 
         Component.onCompleted: {
             __private.loadApplicationPlugins()
+        }
+    }
+
+    Connections {
+        target: I18nSet
+
+        /** @brief Refreshes navigation labels produced by C++ plugin descriptors. */
+        function onLanguageChanged() : void {
+            __private.refreshPluginLabels()
         }
     }
 
@@ -238,10 +423,34 @@ ApplicationWindow {
         /** @brief Registered name of the built-in light theme. */
         readonly property string lightThemeName: "Light"
 
+        /** @brief Locale code of Simplified Chinese. */
+        readonly property string simplifiedChineseLocaleName: "zh_CN"
+
+        /** @brief Locale code of Traditional Chinese. */
+        readonly property string traditionalChineseLocaleName: "zh_TW"
+
+        /** @brief Locale code of English. */
+        readonly property string englishLocaleName: "en_US"
+
+        /** @brief Locale codes supported by this application. */
+        readonly property var supportedLocales: [
+            __private.englishLocaleName,
+            __private.simplifiedChineseLocaleName,
+            __private.traditionalChineseLocaleName
+        ]
+
+        /** @brief Resource path template of the embedded translation catalogs. */
+        readonly property string qmPathTemplate: ":/i18n/VisualRobot_%1.qm"
+
         /** @brief Follows the active theme so the menu reflects external theme changes. */
         readonly property string activeThemeName: QuickTheme.themeName
 
         onActiveThemeNameChanged: __private.syncThemeSelection()
+
+        /** @brief Follows the active locale so the menu reflects runtime language changes. */
+        readonly property string activeLocaleName: I18nSet.currentLocale
+
+        onActiveLocaleNameChanged: __private.syncLanguageSelection()
 
         /** @brief Scaled menu font size resolved from the theme. */
         readonly property real menuFontPixelSize: QuickKitDef.sp(QuickTheme.token("typography.bodyMedium.size"))
@@ -304,6 +513,37 @@ ApplicationWindow {
         function syncThemeSelection() : void {
             darkThemeMenuItem.checked = __private.activeThemeName === __private.darkThemeName
             lightThemeMenuItem.checked = __private.activeThemeName === __private.lightThemeName
+        }
+
+        /**
+         * @brief Applies a locale selected from the language menu.
+         * @param[in] localeName Locale code selected by the user.
+         */
+        function selectLocale(localeName : string) : void {
+            if (!I18nSet.setLocale(localeName))
+                console.warn("Failed to switch language:", localeName)
+
+            __private.syncLanguageSelection()
+        }
+
+        /** @brief Keeps the checkable language menu items aligned with the active locale. */
+        function syncLanguageSelection() : void {
+            simplifiedChineseMenuItem.checked = __private.activeLocaleName === __private.simplifiedChineseLocaleName
+            traditionalChineseMenuItem.checked = __private.activeLocaleName === __private.traditionalChineseLocaleName
+            englishMenuItem.checked = __private.activeLocaleName === __private.englishLocaleName
+        }
+
+        /** @brief Refreshes navigation labels produced by C++ plugin descriptors. */
+        function refreshPluginLabels() : void {
+            const applicationPlugins = $app.applicationPlugins()
+
+            for (let i = 0; i < applicationPlugins.length; ++i) {
+                const applicationPlugin = applicationPlugins[i]
+
+                if (null === applicationPlugin) continue
+
+                tabView.setText(i, applicationPlugin["name"])
+            }
         }
 
         /** @brief Loads application plugin pages into the navigation view. */

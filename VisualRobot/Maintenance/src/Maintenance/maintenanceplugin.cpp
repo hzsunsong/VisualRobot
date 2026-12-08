@@ -18,7 +18,7 @@ QString Maintenance::MaintenancePlugin::id() const
 
 Ui::UiDescriptor Maintenance::MaintenancePlugin::descriptor() const
 {
-    return Ui::UiDescriptor{QObject::tr("Maintenance"),
+    return Ui::UiDescriptor{tr("Maintenance"),
                             "qrc:/Maintenance/image/maintenance.svg",
                             ""};
 }

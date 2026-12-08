@@ -16,7 +16,7 @@ set(cxx_DIR "${SHARE_LIB_DIR}/cmake")
 set(Device_DIR "${SHARE_LIB_DIR}/cmake")
 set(Ui_DIR "${SHARE_LIB_DIR}/cmake")
 
-find_package(Qt6 REQUIRED COMPONENTS Quick)
+find_package(Qt6 REQUIRED COMPONENTS Quick LinguistTools)
 
 if(NOT TARGET cxx::cxx)
     find_package(cxx CONFIG REQUIRED)
@@ -30,7 +30,11 @@ if(NOT TARGET Ui::Ui)
     find_package(Ui CONFIG REQUIRED)
 endif()
 
-qt_standard_project_setup(REQUIRES 6.10)
+qt_standard_project_setup(
+    REQUIRES 6.10
+    I18N_SOURCE_LANGUAGE en
+    I18N_TRANSLATED_LANGUAGES en_US zh_CN zh_TW
+)
 
 # Content of downloaded design from Figma to Qt or similar
 if (EXISTS "${CMAKE_CURRENT_LIST_DIR}/importedcontent/CMakeLists.txt")
@@ -69,6 +73,15 @@ target_link_libraries(${APP_NAME}
         cxx::cxx
         Device::Device
         Ui::Ui
+)
+
+# @brief Generate one translation catalog per language and embed all QM files in the executable.
+qt_add_translations(
+    TARGETS ${APP_NAME}
+    SOURCE_TARGETS ${APP_NAME} Monitor Test Map Maintenance
+    TS_FILE_BASE VisualRobot
+    TS_FILE_DIR "${CMAKE_CURRENT_LIST_DIR}/../Translations"
+    RESOURCE_PREFIX "/i18n"
 )
 
 install(TARGETS ${APP_NAME}

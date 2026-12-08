@@ -18,7 +18,7 @@ QString Test::TestPlugin::id() const
 
 Ui::UiDescriptor Test::TestPlugin::descriptor() const
 {
-    return Ui::UiDescriptor{QObject::tr("Test"),
+    return Ui::UiDescriptor{tr("Test"),
                             "qrc:/Test/image/test.svg",
                             ""};
 }

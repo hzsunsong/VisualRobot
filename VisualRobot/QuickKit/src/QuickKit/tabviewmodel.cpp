@@ -99,6 +99,12 @@ bool QuickKit::TabViewModel::set(int index, const QVariantMap &dict)
     return Qtx::AbstractListModel::set(replacement);
 }
 
+bool QuickKit::TabViewModel::setText(int index, const QString &text)
+{
+    return Qtx::AbstractListModel::setData(this->index(index, 0), text,
+                                           static_cast<int>(Qtx::ModelRole::Name));
+}
+
 QVariant QuickKit::TabViewModel::data(const QModelIndex &index, int role) const
 {
     if (!index.isValid() || index.model() != this || 0 != index.column()) return {};
@@ -202,7 +208,7 @@ bool QuickKit::TabViewModel::applyDict(TabViewItem *item, const QVariantMap &dic
 {
     CHECK_PTR_RETURN_FALSE(item)
 
-    const auto text{dict.value(QStringLiteral("text")).toString().toLocal8Bit()};
+    const auto text{dict.value(QStringLiteral("text")).toString().toUtf8()};
 
     item->name.assign(text.constData(), static_cast<std::size_t>(text.size()));
     item->isSeparator = dict.value(QStringLiteral("isSeparator")).toBool();

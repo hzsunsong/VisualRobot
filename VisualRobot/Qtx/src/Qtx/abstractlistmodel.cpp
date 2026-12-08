@@ -65,8 +65,8 @@ QVariant Qtx::AbstractListModel::data(const QModelIndex &index, int role) const
     }
     else if (static_cast<int>(ModelRole::Name) == role)
     {
-        return QString::fromLocal8Bit(item->name.data(),
-                                      static_cast<int>(item->name.size()));
+        return QString::fromUtf8(item->name.data(),
+                                 static_cast<int>(item->name.size()));
     }
 
     return {};
@@ -113,7 +113,7 @@ bool Qtx::AbstractListModel::setData(const QModelIndex &index, const QVariant &v
         return false;
     }
 
-    const auto name{value.toString().toLocal8Bit()};
+    const auto name{value.toString().toUtf8()};
 
     item->name.assign(name.constData(), static_cast<std::size_t>(name.size()));
     emit dataChanged(index, index, {role});

@@ -37,9 +37,11 @@ qt_add_qml_module(${PROJECT_NAME}
     URI ${PROJECT_NAME}
     VERSION 1.0
     SOURCES
+        include/QuickKit/i18nset.h
         include/QuickKit/quickkit_def.h
         include/QuickKit/tabview_item.h
         include/QuickKit/tabviewmodel.h
+        src/QuickKit/i18nset.cpp
         src/QuickKit/tabviewmodel.cpp
     DEPENDENCIES
         TARGET QuickTheme

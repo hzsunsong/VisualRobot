@@ -61,7 +61,7 @@ namespace Qtx
          * @param[in] index Index belonging to this model, in column zero.
          * @param[in] role Custom role declared by Qtx::ModelRole.
          * @return Role data, or an invalid QVariant for unsupported roles or invalid indexes.
-         * @note Names are decoded using the local 8-bit encoding; DisplayRole is not handled.
+         * @note Names are decoded as UTF-8; DisplayRole is not handled.
          */
         QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
         /**
@@ -71,7 +71,7 @@ namespace Qtx
          * @param[in] role Custom role declared by Qtx::ModelRole.
          * @return True when the role is writable and the value is applied; false otherwise.
          * @note The immutable ID role always rejects writes. Name values are encoded
-         *       using the local 8-bit encoding.
+         *       using UTF-8.
          */
         bool setData(const QModelIndex &index, const QVariant &value,
                      int role = Qt::EditRole) override;

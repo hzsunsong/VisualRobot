@@ -58,6 +58,15 @@ namespace QuickKit
          */
         Q_INVOKABLE bool set(int index, const QVariantMap &dict);
 
+        /**
+         * @brief Updates the display text of an existing item.
+         * @param[in] index Zero-based row to update.
+         * @param[in] text New display text.
+         * @return True when the text was applied; false for an invalid row.
+         * @note Other item fields and the immutable ID are preserved.
+         */
+        Q_INVOKABLE bool setText(int index, const QString &text);
+
     protected:
         /**
          * @brief Reads base or tab-view-specific role values.

@@ -18,7 +18,7 @@ QString Monitor::MonitorPlugin::id() const
 
 Ui::UiDescriptor Monitor::MonitorPlugin::descriptor() const
 {
-    return Ui::UiDescriptor{QObject::tr("Monitor"),
+    return Ui::UiDescriptor{tr("Monitor"),
                             "qrc:/Monitor/image/monitor.svg",
                             ""};
 }
