@@ -20,7 +20,7 @@ std::string HumanoidRobot::HumanoidRobotPlugin::id() const
 
 int HumanoidRobot::HumanoidRobotPlugin::initial()
 {
-    cxx::logger::info("initial the humanoid robot.");
+    cxx::logger::info("initial the humanoid robot plugin.");
 
     return static_cast<int>(Device::ErrorCode::NoError);
 }

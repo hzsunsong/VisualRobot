@@ -6,6 +6,7 @@
 #ifndef UISET_H
 #define UISET_H
 #include <memory>
+#include <QList>
 #include <QObject>
 #include <QMap>
 #include "cxx/cxx_def.h"
@@ -43,18 +44,24 @@ namespace Ui
         ~UiSet() override;
 
         /**
-         * @brief Cleans up previous registrations and scans plugins/ui below the executable directory.
+         * @brief Cleans up previous registrations and loads plugins/ui below the executable directory.
          * @param[in] qmlEngine Borrowed engine supplied to the shared context.
-         * @return Plugins keyed by their identifiers.
-         * @details Callers obtain page components from the returned plugin instances.
-         * @note Plugins with invalid ids, failed initialization, or duplicate ids are rejected and unloaded.
+         * @details Plugins are initialized and registered in the order declared by plugin.json.
+         * @note Plugins with invalid ids, failed initialization, duplicate ids, or ids absent from a valid configuration are rejected and unloaded.
          */
-        QMap<QString, IApplicationPlugin *> loadPlugin(const QQmlEngine *qmlEngine);
+        void loadPlugin(const QQmlEngine *qmlEngine);
         /**
-         * @brief Returns the plugins registered by the latest load operation.
-         * @return Plugins keyed by their identifiers.
+         * @brief Returns the first-level plugins declared by a group in plugin.json order.
+         * @param[in] groupId Stable group identifier to query.
+         * @return Registered plugin instances for that group; missing ids are skipped.
          */
-        QMap<QString, IApplicationPlugin *> applicationPlugins() const;
+        QList<IApplicationPlugin *> applicationPluginsByGroupId(const QString &groupId) const;
+        /**
+         * @brief Returns the second-level plugins declared below a plugin in plugin.json order.
+         * @param[in] pluginId Stable identifier of the parent plugin.
+         * @return Registered child plugin instances; missing ids are skipped.
+         */
+        QList<IApplicationPlugin *> applicationPluginsByPluginId(const QString &pluginId) const;
     private:
         /**
          * @brief Delegates final resource release to cleanupPlugin().

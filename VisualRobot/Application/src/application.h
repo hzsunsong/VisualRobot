@@ -62,8 +62,9 @@ namespace Application
         Q_INVOKABLE void loadApplicationPlugins();
 
         /**
-         * @brief Collects UI plugin display metadata and page components for QML.
+         * @brief Collects first-level UI plugin display metadata and page components for QML.
          * @return Maps containing descriptor fields and the page component; plugins without a component are omitted.
+         * @note Plugins are returned in plugin.json order for the main navigation group.
          * @note This method returns the current snapshot without reloading plugins.
          */
         Q_INVOKABLE QList<QVariantMap> applicationPlugins() const;

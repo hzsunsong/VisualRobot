@@ -6,12 +6,18 @@
 #include <QQmlEngine>
 #include <QQmlContext>
 #include <QQmlComponent>
+#include <QString>
 #include "cxx/cxx_kit.h"
 #include "Device/device_def.h"
 #include "Device/devicepluginset.h"
 #include "Ui/uiset.h"
 #include "ui/iapplicationplugin.h"
 #include "application.h"
+
+namespace
+{
+    static constexpr auto MAIN_NAVIGATION_GROUP_ID{"1"};
+}
 
 Application::Application::Application(QQmlEngine *qmlEngine, QObject *parent)
     :QObject{parent},
@@ -46,21 +52,17 @@ void Application::Application::loadApplicationPlugins()
 }
 
 /**
- * @brief Collects descriptor data and page components from the plugin instances returned by UiSet.
+ * @brief Collects first-level descriptor data and page components in configured group order.
  */
 QList<QVariantMap> Application::Application::applicationPlugins() const
 {
     if (!m_uiSet) return {};
 
     QList<QVariantMap> plugins;
-    const auto applicationPlugins{m_uiSet->applicationPlugins()};
-    QMapIterator<QString, Ui::IApplicationPlugin *> mapItor{applicationPlugins};
+    const auto applicationPlugins{m_uiSet->applicationPluginsByGroupId(QString::fromLocal8Bit(MAIN_NAVIGATION_GROUP_ID))};
 
-    while (mapItor.hasNext())
+    for (const auto applicationPlugin : applicationPlugins)
     {
-        mapItor.next();
-        const auto applicationPlugin{mapItor.value()};
-
         CHECK_PTR_CONTINUE(applicationPlugin)
 
         const auto uiDescriptor{applicationPlugin->descriptor()};

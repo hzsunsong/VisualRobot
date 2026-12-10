@@ -1,0 +1,41 @@
+{
+    "version": 1,
+    "groups": [
+        {
+            "id": "1",
+            "plugins": [
+                {
+                    "id": "MonitorPlugin"
+                },
+                {
+                    "id": "TestPlugin"
+                },
+                {
+                    "id": "MapPlugin",
+                    "plugins": [
+                        {
+                            "id": "SLAM2DPlugin"
+                        },
+                        {
+                            "id": "SLAMRPlugin"
+                        },
+                        {
+                            "id": "SLAM3DPlugin"
+                        }
+                    ]
+                },
+                {
+                    "id": "MaintenancePlugin"
+                }
+            ]
+        },
+        {
+            "id": "2",
+            "plugins": [
+                {
+                    "id": "CalibrationPlugin"
+                }
+            ]
+        }
+    ]
+}

@@ -11,6 +11,10 @@ file(MAKE_DIRECTORY
     "${CMAKE_CURRENT_BINARY_DIR}/${PLUGINS_DIR_NAME}/ui"
 )
 
+set(CMAKE_AUTOUIC ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+
 set(APP_NAME "VisualRobot")
 set(cxx_DIR "${SHARE_LIB_DIR}/cmake")
 set(Device_DIR "${SHARE_LIB_DIR}/cmake")
@@ -54,6 +58,7 @@ qt_add_qml_module(${APP_NAME}
         qml/Main.qml
     SOURCES
         src/application.h src/application.cpp
+        RESOURCES res.qrc
 )
 
 # Qt for iOS sets MACOSX_BUNDLE_GUI_IDENTIFIER automatically since Qt 6.1.

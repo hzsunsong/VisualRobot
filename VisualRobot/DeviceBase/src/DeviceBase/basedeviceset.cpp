@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <utility>
+#include "cxx/cxx_kit.h"
 #include "cxx/logger.h"
 #include "basedeviceset.h"
 #include "basedevice.h"
@@ -54,5 +55,5 @@ void DeviceBase::BaseDeviceSet::cleanup()
         }
     });
 
-    m_devices.clear();
+    cxx::free(m_devices);
 }

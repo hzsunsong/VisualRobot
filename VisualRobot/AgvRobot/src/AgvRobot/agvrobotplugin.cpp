@@ -20,7 +20,7 @@ std::string AgvRobot::AgvRobotPlugin::id() const
 
 int AgvRobot::AgvRobotPlugin::initial()
 {
-    cxx::logger::info("initial the agv robot.");
+    cxx::logger::info("initial the agv robot plugin.");
 
     return static_cast<int>(Device::ErrorCode::NoError);
 }

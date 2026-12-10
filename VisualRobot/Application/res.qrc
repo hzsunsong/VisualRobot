@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/Application">
+        <file alias="cfg/plugin.json">cfg/plugin.json</file>
+    </qresource>
+</RCC>

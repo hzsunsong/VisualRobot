@@ -9,11 +9,11 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core)
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core)
-
 set(cxx_DIR "${SHARE_LIB_DIR}/cmake")
 set(UiBase_DIR "${SHARE_LIB_DIR}/cmake")
+
+find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core)
+find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core)
 
 if(NOT TARGET cxx::cxx)
     find_package(cxx CONFIG REQUIRED)

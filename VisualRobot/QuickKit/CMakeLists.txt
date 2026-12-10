@@ -6,14 +6,14 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
+set(cxx_DIR "${SHARE_LIB_DIR}/cmake")
+set(Qtx_DIR "${SHARE_LIB_DIR}/cmake")
+
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/${PLUGINS_DIR}")
 set(QT_QML_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/${PLUGINS_DIR}")
 
 find_package(QT NAMES Qt6 REQUIRED COMPONENTS Core Quick Qml)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Quick Qml)
-
-set(cxx_DIR "${SHARE_LIB_DIR}/cmake")
-set(Qtx_DIR "${SHARE_LIB_DIR}/cmake")
 
 if(NOT TARGET cxx::cxx)
     find_package(cxx CONFIG REQUIRED)
