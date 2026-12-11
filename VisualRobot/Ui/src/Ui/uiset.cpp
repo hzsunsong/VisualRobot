@@ -83,11 +83,11 @@ namespace
      */
     void unloadRejectedPlugin(QPluginLoader &pluginLoader, const QString &reason)
     {
-        qWarning() << Q_FUNC_INFO << reason << ", error:" << pluginLoader.errorString();
+        qWarning() << reason << ", error:" << pluginLoader.errorString();
 
         if (!pluginLoader.unload())
         {
-            qWarning() << Q_FUNC_INFO << "unload the rejected plugin failed:" << pluginLoader.errorString();
+            qWarning() << "unload the rejected plugin failed:" << pluginLoader.errorString();
         }
     }
 
@@ -103,7 +103,7 @@ namespace
     {
         if (static_cast<int>(Ui::ErrorCode::NoError) != applicationPlugin->cleanup())
         {
-            qWarning() << Q_FUNC_INFO << "cleanup the rejected plugin failed:" << reason;
+            qWarning() << "cleanup the rejected plugin failed:" << reason;
         }
 
         unloadRejectedPlugin(pluginLoader, reason);
@@ -127,7 +127,7 @@ static bool loadPluginConfig()
 
     if (!pluginConfig.open(QIODevice::ReadOnly))
     {
-        qWarning() << Q_FUNC_INFO << "open the plugin config failed.path:" << PLUGIN_CONFIG_PATH
+        qWarning() << "open the plugin config failed.path:" << PLUGIN_CONFIG_PATH
                    << ", error:" << pluginConfig.errorString();
 
         return false;
@@ -138,7 +138,7 @@ static bool loadPluginConfig()
 
     if (QJsonParseError::NoError != parseError.error)
     {
-        qWarning() << Q_FUNC_INFO << "parse the plugin config failed.path:" << PLUGIN_CONFIG_PATH
+        qWarning() << "parse the plugin config failed.path:" << PLUGIN_CONFIG_PATH
                    << ", error:" << parseError.errorString();
 
         return false;
@@ -148,7 +148,7 @@ static bool loadPluginConfig()
 
     if (!groupsValue.isArray())
     {
-        qWarning() << Q_FUNC_INFO << "the plugin config has no groups array.path:" << PLUGIN_CONFIG_PATH;
+        qWarning() << "the plugin config has no groups array.path:" << PLUGIN_CONFIG_PATH;
 
         return false;
     }
@@ -163,7 +163,7 @@ static bool loadPluginConfig()
 
         if (groupId.isEmpty() || !pluginsValue.isArray())
         {
-            qWarning() << Q_FUNC_INFO << "skip an invalid plugin group.id:" << groupId;
+            qWarning() << "skip an invalid plugin group.id:" << groupId;
 
             continue;
         }
@@ -178,14 +178,14 @@ static bool loadPluginConfig()
 
             if (pluginId.isEmpty())
             {
-                qWarning() << Q_FUNC_INFO << "skip an empty plugin id.group:" << groupId;
+                qWarning() << "skip an empty plugin id.group:" << groupId;
 
                 continue;
             }
 
             if (configuredIds.contains(pluginId))
             {
-                qWarning() << Q_FUNC_INFO << "skip a duplicated plugin id.id:" << pluginId;
+                qWarning() << "skip a duplicated plugin id.id:" << pluginId;
 
                 continue;
             }
@@ -204,14 +204,14 @@ static bool loadPluginConfig()
 
                     if (childPluginId.isEmpty())
                     {
-                        qWarning() << Q_FUNC_INFO << "skip an empty child plugin id.parent:" << pluginId;
+                        qWarning() << "skip an empty child plugin id.parent:" << pluginId;
 
                         continue;
                     }
 
                     if (configuredIds.contains(childPluginId))
                     {
-                        qWarning() << Q_FUNC_INFO << "skip a duplicated child plugin id.id:" << childPluginId;
+                        qWarning() << "skip a duplicated child plugin id.id:" << childPluginId;
 
                         continue;
                     }
@@ -229,7 +229,7 @@ static bool loadPluginConfig()
 
     if (g_pluginGroups.isEmpty())
     {
-        qWarning() << Q_FUNC_INFO << "no valid plugin group was found.path:" << PLUGIN_CONFIG_PATH;
+        qWarning() << "no valid plugin group was found.path:" << PLUGIN_CONFIG_PATH;
 
         return false;
     }
@@ -248,7 +248,7 @@ static bool loadPluginConfig()
             }
         }
 
-        qDebug() << Q_FUNC_INFO << "plugin group:" << group.id << "order:" << ids;
+        qDebug() << "plugin group:" << group.id << "order:" << ids;
     }
 
     return true;
@@ -281,7 +281,7 @@ void Ui::UiSet::loadPlugin(const QQmlEngine *qmlEngine)
 
         if (!instance)
         {
-            qDebug() << Q_FUNC_INFO << ">>>load the application plugin failed!path:" << file << ", error:" << pluginLoader->errorString();
+            qDebug() << ">>>load the application plugin failed!path:" << file << ", error:" << pluginLoader->errorString();
 
             continue;
         }
@@ -331,16 +331,16 @@ void Ui::UiSet::loadPlugin(const QQmlEngine *qmlEngine)
 
         if (!applicationPlugin)
         {
-            qWarning() << Q_FUNC_INFO << "the configured application plugin was not found.id:" << id;
+            qWarning() << "the configured application plugin was not found.id:" << id;
 
             continue;
         }
 
-        qDebug() << Q_FUNC_INFO << "initial the application plugin.id:" << id;
+        qDebug() << "initial the application plugin.id:" << id;
 
         if (m_applicationPlugins.contains(id))
         {
-            qWarning() << Q_FUNC_INFO << "the application plugin is already registered.id:" << id;
+            qWarning() << "the application plugin is already registered.id:" << id;
 
             continue;
         }
@@ -436,7 +436,7 @@ void Ui::UiSet::cleanupPlugin()
 
         if (static_cast<int>(Ui::ErrorCode::NoError) != applicationPlugin->cleanup())
         {
-            qWarning() << Q_FUNC_INFO << "cleanup the application plugin failed.id:" << id;
+            qWarning() << "cleanup the application plugin failed.id:" << id;
         }
     }
 

@@ -76,6 +76,19 @@ namespace cxx
         }
 
         /**
+         * @brief Forwards a trace-level message with its call-site source location.
+         * @tparam Args The formatting argument types.
+         * @param source The file, line, and function captured at the logging call site.
+         * @param format The format string.
+         * @param args The arguments forwarded without preformatting the message.
+         */
+        template <typename... Args>
+        static void trace(spdlog::source_loc source, spdlog::format_string_t<Args...> format, Args &&...args)
+        {
+            spdlog_guard::trace(source, format, std::forward<Args>(args)...);
+        }
+
+        /**
          * @brief Forwards a debug-level message through spdlog_guard while preserving formatting arguments.
          * @tparam Args The formatting argument types.
          * @param format The format string.
@@ -85,6 +98,19 @@ namespace cxx
         static void debug(spdlog::format_string_t<Args...> format, Args &&...args)
         {
             spdlog_guard::debug(format, std::forward<Args>(args)...);
+        }
+
+        /**
+         * @brief Forwards a debug-level message with its call-site source location.
+         * @tparam Args The formatting argument types.
+         * @param source The file, line, and function captured at the logging call site.
+         * @param format The format string.
+         * @param args The arguments forwarded without preformatting the message.
+         */
+        template <typename... Args>
+        static void debug(spdlog::source_loc source, spdlog::format_string_t<Args...> format, Args &&...args)
+        {
+            spdlog_guard::debug(source, format, std::forward<Args>(args)...);
         }
 
         /**
@@ -100,6 +126,44 @@ namespace cxx
         }
 
         /**
+         * @brief Forwards an info-level message with its call-site source location.
+         * @tparam Args The formatting argument types.
+         * @param source The file, line, and function captured at the logging call site.
+         * @param format The format string.
+         * @param args The arguments forwarded without preformatting the message.
+         */
+        template <typename... Args>
+        static void info(spdlog::source_loc source, spdlog::format_string_t<Args...> format, Args &&...args)
+        {
+            spdlog_guard::info(source, format, std::forward<Args>(args)...);
+        }
+
+        /**
+         * @brief Forwards an audit message at info level through spdlog_guard.
+         * @tparam Args The formatting argument types.
+         * @param format The format string.
+         * @param args The arguments forwarded without preformatting the message.
+         */
+        template <typename... Args>
+        static void audit(spdlog::format_string_t<Args...> format, Args &&...args)
+        {
+            spdlog_guard::info(format, std::forward<Args>(args)...);
+        }
+
+        /**
+         * @brief Forwards an audit message at info level with its call-site source location.
+         * @tparam Args The formatting argument types.
+         * @param source The file, line, and function captured at the logging call site.
+         * @param format The format string.
+         * @param args The arguments forwarded without preformatting the message.
+         */
+        template <typename... Args>
+        static void audit(spdlog::source_loc source, spdlog::format_string_t<Args...> format, Args &&...args)
+        {
+            spdlog_guard::info(source, format, std::forward<Args>(args)...);
+        }
+
+        /**
          * @brief Forwards a warning-level message through spdlog_guard while preserving formatting arguments.
          * @tparam Args The formatting argument types.
          * @param format The format string.
@@ -109,6 +173,19 @@ namespace cxx
         static void warn(spdlog::format_string_t<Args...> format, Args &&...args)
         {
             spdlog_guard::warn(format, std::forward<Args>(args)...);
+        }
+
+        /**
+         * @brief Forwards a warning-level message with its call-site source location.
+         * @tparam Args The formatting argument types.
+         * @param source The file, line, and function captured at the logging call site.
+         * @param format The format string.
+         * @param args The arguments forwarded without preformatting the message.
+         */
+        template <typename... Args>
+        static void warn(spdlog::source_loc source, spdlog::format_string_t<Args...> format, Args &&...args)
+        {
+            spdlog_guard::warn(source, format, std::forward<Args>(args)...);
         }
 
         /**
@@ -124,6 +201,19 @@ namespace cxx
         }
 
         /**
+         * @brief Forwards an error-level message with its call-site source location.
+         * @tparam Args The formatting argument types.
+         * @param source The file, line, and function captured at the logging call site.
+         * @param format The format string.
+         * @param args The arguments forwarded without preformatting the message.
+         */
+        template <typename... Args>
+        static void error(spdlog::source_loc source, spdlog::format_string_t<Args...> format, Args &&...args)
+        {
+            spdlog_guard::error(source, format, std::forward<Args>(args)...);
+        }
+
+        /**
          * @brief Forwards a critical-level message through spdlog_guard while preserving formatting arguments.
          * @tparam Args The formatting argument types.
          * @param format The format string.
@@ -134,6 +224,19 @@ namespace cxx
         {
             spdlog_guard::critical(format, std::forward<Args>(args)...);
         }
+
+        /**
+         * @brief Forwards a critical-level message with its call-site source location.
+         * @tparam Args The formatting argument types.
+         * @param source The file, line, and function captured at the logging call site.
+         * @param format The format string.
+         * @param args The arguments forwarded without preformatting the message.
+         */
+        template <typename... Args>
+        static void critical(spdlog::source_loc source, spdlog::format_string_t<Args...> format, Args &&...args)
+        {
+            spdlog_guard::critical(source, format, std::forward<Args>(args)...);
+        }
     private:
         /**
          * @brief Owns the guard whose destruction flushes and shuts down the global spdlog backend.
@@ -141,5 +244,47 @@ namespace cxx
         std::unique_ptr<spdlog_guard> m_spdlog_guard;
     };
 }
+
+/**
+ * @brief Logs at trace level with the current file, line, and function attached.
+ */
+#define LOG_TRACE(...) \
+    cxx::logger::trace(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, __VA_ARGS__)
+
+/**
+ * @brief Logs at debug level with the current file, line, and function attached.
+ */
+#define LOG_DEBUG(...) \
+    cxx::logger::debug(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, __VA_ARGS__)
+
+/**
+ * @brief Logs at info level with the current file, line, and function attached.
+ */
+#define LOG_INFO(...) \
+    cxx::logger::info(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, __VA_ARGS__)
+
+/**
+ * @brief Logs an audit message at info level with the current file, line, and function attached.
+ */
+#define LOG_AUDIT(...) \
+    cxx::logger::audit(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, __VA_ARGS__)
+
+/**
+ * @brief Logs at warning level with the current file, line, and function attached.
+ */
+#define LOG_WARN(...) \
+    cxx::logger::warn(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, __VA_ARGS__)
+
+/**
+ * @brief Logs at error level with the current file, line, and function attached.
+ */
+#define LOG_ERROR(...) \
+    cxx::logger::error(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, __VA_ARGS__)
+
+/**
+ * @brief Logs at critical level with the current file, line, and function attached.
+ */
+#define LOG_CRITICAL(...) \
+    cxx::logger::critical(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, __VA_ARGS__)
 
 #endif // LOGGER_H

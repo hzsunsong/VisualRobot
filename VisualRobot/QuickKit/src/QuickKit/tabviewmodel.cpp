@@ -18,7 +18,7 @@ std::unique_ptr<cxx::item> QuickKit::TabViewItem::clone(const cxx::item *src) co
 
     if (!itemT)
     {
-        spdlog::error("TabViewItem::clone: source has an unexpected dynamic type.");
+        LOG_ERROR("TabViewItem::clone: source has an unexpected dynamic type.");
 
         return {};
     }
@@ -37,7 +37,7 @@ bool QuickKit::TabViewModel::append(const QVariantMap &dict)
 
     if (!item)
     {
-        spdlog::error("TabViewModel::append: failed to build a tab view item.");
+        LOG_ERROR("TabViewModel::append: failed to build a tab view item.");
 
         return false;
     }
@@ -51,7 +51,7 @@ bool QuickKit::TabViewModel::insert(int index, const QVariantMap &dict)
 
     if (!item)
     {
-        spdlog::error("TabViewModel::insert: failed to build a tab view item.");
+        LOG_ERROR("TabViewModel::insert: failed to build a tab view item.");
 
         return false;
     }
@@ -65,7 +65,7 @@ bool QuickKit::TabViewModel::set(int index, const QVariantMap &dict)
 
     if (!source)
     {
-        spdlog::error("TabViewModel::set: no item at row {}.", index);
+        LOG_ERROR("TabViewModel::set: no item at row {}.", index);
 
         return false;
     }
@@ -75,7 +75,7 @@ bool QuickKit::TabViewModel::set(int index, const QVariantMap &dict)
 
     if (!replacementOwner)
     {
-        spdlog::error("TabViewModel::set: failed to clone the item at row {}.", index);
+        LOG_ERROR("TabViewModel::set: failed to clone the item at row {}.", index);
 
         return false;
     }
@@ -84,14 +84,14 @@ bool QuickKit::TabViewModel::set(int index, const QVariantMap &dict)
 
     if (!replacement)
     {
-        spdlog::error("TabViewModel::set: item at row {} is not a TabViewItem.", index);
+        LOG_ERROR("TabViewModel::set: item at row {} is not a TabViewItem.", index);
 
         return false;
     }
 
     if (!applyDict(replacement, dict))
     {
-        spdlog::error("TabViewModel::set: failed to apply the dictionary at row {}.", index);
+        LOG_ERROR("TabViewModel::set: failed to apply the dictionary at row {}.", index);
 
         return false;
     }
@@ -117,7 +117,7 @@ QVariant QuickKit::TabViewModel::data(const QModelIndex &index, int role) const
 
     if (!item)
     {
-        spdlog::warn("TabViewModel::data: invalid tab view item at row {}.", index.row());
+        LOG_WARN("TabViewModel::data: invalid tab view item at row {}.", index.row());
 
         return {};
     }
@@ -142,7 +142,7 @@ bool QuickKit::TabViewModel::setData(const QModelIndex &index, const QVariant &v
 {
     if (!index.isValid() || index.model() != this || 0 != index.column())
     {
-        spdlog::warn("TabViewModel::setData: invalid index.");
+        LOG_WARN("TabViewModel::setData: invalid index.");
 
         return false;
     }
@@ -158,7 +158,7 @@ bool QuickKit::TabViewModel::setData(const QModelIndex &index, const QVariant &v
 
     if (!item)
     {
-        spdlog::error("TabViewModel::setData: invalid tab view item at row {}.", index.row());
+        LOG_ERROR("TabViewModel::setData: invalid tab view item at row {}.", index.row());
 
         return false;
     }

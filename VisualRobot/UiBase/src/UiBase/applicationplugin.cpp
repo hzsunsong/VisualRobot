@@ -25,7 +25,7 @@ QQmlComponent *UiBase::ApplicationPlugin::qmlComponent(const QString &url) const
 
     if (QQmlComponent::Ready != m_qmlComponent->status())
     {
-        qWarning() << Q_FUNC_INFO << "load the qml component failed.url:" << url
+        qWarning() << "load the qml component failed.url:" << url
                    << ", error:" << m_qmlComponent->errorString();
         m_qmlComponent.reset();
 

@@ -26,27 +26,28 @@ namespace
     void qtMessageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
     {
         const auto text{std::string(message.toLocal8Bit().constData())};
-        const auto file{context.file ? context.file : "<unknown>"};
+        const auto function{context.function ? context.function : "UNKNOWN_FUNCTION"};
+        const auto line{context.line};
 
         switch (type)
         {
             case QtDebugMsg:
-                cxx::logger::debug("[Qt] {}", text);
+                LOG_DEBUG("{}:{} {}", function, line, text);
                 break;
             case QtInfoMsg:
-                cxx::logger::info("[Qt] {}", text);
+                LOG_INFO("{}:{} {}", function, line, text);
                 break;
             case QtWarningMsg:
-                cxx::logger::warn("[Qt] {}:{} {}", file, context.line, text);
+                LOG_WARN("{}:{} {}", function, line, text);
                 break;
             case QtCriticalMsg:
-                cxx::logger::error("[Qt] {}:{} {}", file, context.line, text);
+                LOG_ERROR("{}:{} {}", function, line, text);
                 break;
             case QtFatalMsg:
-                cxx::logger::critical("[Qt] {}:{} {}", file, context.line, text);
+                LOG_CRITICAL("{}:{} {}", function, line, text);
                 break;
             default:
-                cxx::logger::warn("[Qt] {}:{} {}", file, context.line, text);
+                LOG_WARN("[UNKNOWN]!!!{}:{} {}", function, line, text);
                 break;
         }
     }

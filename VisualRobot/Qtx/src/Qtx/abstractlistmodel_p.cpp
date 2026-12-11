@@ -23,7 +23,7 @@ bool Qtx::AbstractListModelPrivate::insert(int row, std::unique_ptr<cxx::list_it
 
     if (row < 0 || static_cast<std::size_t>(row) > size)
     {
-        spdlog::error("AbstractListModelPrivate::insert: row {} is outside [0, {}].",
+        LOG_ERROR("AbstractListModelPrivate::insert: row {} is outside [0, {}].",
                       row, size);
 
         return false;
@@ -33,7 +33,7 @@ bool Qtx::AbstractListModelPrivate::insert(int row, std::unique_ptr<cxx::list_it
 
     if (itemsT.cend() != itemsT.find(id))
     {
-        spdlog::error("AbstractListModelPrivate::insert: duplicate id {}.", id);
+        LOG_ERROR("AbstractListModelPrivate::insert: duplicate id {}.", id);
 
         return false;
     }
@@ -43,7 +43,7 @@ bool Qtx::AbstractListModelPrivate::insert(int row, std::unique_ptr<cxx::list_it
 
     if (size >= static_cast<std::size_t>(maxRows))
     {
-        spdlog::error("AbstractListModelPrivate::insert: row limit {} reached.", maxRows);
+        LOG_ERROR("AbstractListModelPrivate::insert: row limit {} reached.", maxRows);
 
         return false;
     }
@@ -56,7 +56,7 @@ bool Qtx::AbstractListModelPrivate::insert(int row, std::unique_ptr<cxx::list_it
 
     if (!insertedPair.second)
     {
-        spdlog::error("AbstractListModelPrivate::insert: failed to index id {}.", id);
+        LOG_ERROR("AbstractListModelPrivate::insert: failed to index id {}.", id);
 
         return false;
     }
@@ -77,7 +77,7 @@ bool Qtx::AbstractListModelPrivate::remove(int row, int count)
     if (row < 0 || count <= 0 || static_cast<std::size_t>(row) >= size
         || static_cast<std::size_t>(count) > size - static_cast<std::size_t>(row))
     {
-        spdlog::error("AbstractListModelPrivate::remove: invalid range row {}, count {}, size {}.",
+        LOG_ERROR("AbstractListModelPrivate::remove: invalid range row {}, count {}, size {}.",
                       row, count, size);
 
         return false;
@@ -91,7 +91,7 @@ bool Qtx::AbstractListModelPrivate::remove(int row, int count)
     {
         if (!*itor)
         {
-            spdlog::error("AbstractListModelPrivate::remove: null item in range.");
+            LOG_ERROR("AbstractListModelPrivate::remove: null item in range.");
 
             continue;
         }
@@ -117,7 +117,7 @@ bool Qtx::AbstractListModelPrivate::move(int from, int to, int count)
 
     if (from < 0 || to < 0 || count <= 0 || from > size - count || to > size - count)
     {
-        spdlog::error("AbstractListModelPrivate::move: invalid range from {}, to {}, count {}, size {}.",
+        LOG_ERROR("AbstractListModelPrivate::move: invalid range from {}, to {}, count {}, size {}.",
                       from, to, count, size);
 
         return false;
@@ -130,7 +130,7 @@ bool Qtx::AbstractListModelPrivate::move(int from, int to, int count)
 
     if (!q->beginMoveRows({}, from, from + count - 1, {}, destination))
     {
-        spdlog::error("AbstractListModelPrivate::move: beginMoveRows rejected range {}..{} to {}.",
+        LOG_ERROR("AbstractListModelPrivate::move: beginMoveRows rejected range {}..{} to {}.",
                       from, from + count - 1, destination);
 
         return false;
@@ -165,7 +165,7 @@ bool Qtx::AbstractListModelPrivate::set(const cxx::list_item *item)
 
     if (itemsT.cend() == itorT)
     {
-        spdlog::error("AbstractListModelPrivate::set: id {} is not indexed.", id);
+        LOG_ERROR("AbstractListModelPrivate::set: id {} is not indexed.", id);
 
         return false;
     }
@@ -178,14 +178,14 @@ bool Qtx::AbstractListModelPrivate::set(const cxx::list_item *item)
 
     if (items.end() == itor)
     {
-        spdlog::error("AbstractListModelPrivate::set: id {} has no owned item.", id);
+        LOG_ERROR("AbstractListModelPrivate::set: id {} has no owned item.", id);
 
         return false;
     }
 
     if (itor->get() != itorT->second)
     {
-        spdlog::error("AbstractListModelPrivate::set: index mismatch for id {}.", id);
+        LOG_ERROR("AbstractListModelPrivate::set: index mismatch for id {}.", id);
 
         return false;
     }
@@ -195,7 +195,7 @@ bool Qtx::AbstractListModelPrivate::set(const cxx::list_item *item)
 
     if (!replacement)
     {
-        spdlog::error("AbstractListModelPrivate::set: clone failed for id {}.", id);
+        LOG_ERROR("AbstractListModelPrivate::set: clone failed for id {}.", id);
 
         return false;
     }
@@ -205,7 +205,7 @@ bool Qtx::AbstractListModelPrivate::set(const cxx::list_item *item)
 
     if (!replacementItem)
     {
-        spdlog::error("AbstractListModelPrivate::set: clone for id {} is not a list_item.", id);
+        LOG_ERROR("AbstractListModelPrivate::set: clone for id {} is not a list_item.", id);
 
         return false;
     }

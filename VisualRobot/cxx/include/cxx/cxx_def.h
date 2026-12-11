@@ -13,6 +13,7 @@
 #include <vector>
 #include <cassert>
 #include "spdlog/spdlog.h"
+#include "cxx/logger.h"
 
 /**
  * @brief Gets the number of elements in a built-in array.
@@ -41,7 +42,7 @@
 #define CHECK_PTR_RETURN(PTR) \
 if (!PTR) \
 { \
-    spdlog::error("the {} is null.", #PTR); \
+    LOG_ERROR("the {} is null.", #PTR); \
  \
     return; \
 }
@@ -53,7 +54,7 @@ if (!PTR) \
 #define CHECK_PTR_RETURN_FALSE(PTR) \
 if (!PTR) \
 { \
-    spdlog::error("the {} is null.", #PTR); \
+    LOG_ERROR("the {} is null.", #PTR); \
  \
     return false; \
 }
@@ -66,7 +67,7 @@ if (!PTR) \
 #define CHECK_PTR_RETURN_VALUE(PTR, RETVAL) \
 if (!PTR) \
 { \
-    spdlog::error("the {} is null.", #PTR); \
+    LOG_ERROR("the {} is null.", #PTR); \
  \
     return RETVAL; \
 }
@@ -79,7 +80,7 @@ if (!PTR) \
 #define CHECK_PTR_CONTINUE(PTR) \
 if (!PTR) \
 { \
-    spdlog::error("the {} is null.", #PTR); \
+    LOG_ERROR("the {} is null.", #PTR); \
  \
     continue; \
 }

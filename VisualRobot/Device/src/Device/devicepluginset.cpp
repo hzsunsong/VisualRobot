@@ -26,7 +26,7 @@ namespace
     {
         if (static_cast<int>(::Device::ErrorCode::NoError) != devicePlugin->cleanup())
         {
-            cxx::logger::error("cleanup the unregistered device plugin failed.devicePlugin:{}",
+            LOG_ERROR("cleanup the unregistered device plugin failed.devicePlugin:{}",
                                reinterpret_cast<std::uintptr_t>(devicePlugin));
         }
     }
@@ -44,7 +44,7 @@ cxx::string_list<> Device::DevicePluginSet::loadPlugin()
     CHECK_PTR_RETURN_VALUE(m_pluma, {})
 
     m_pluma->acceptProviderType<IDevicePluginProvider>();
-    cxx::logger::info("the device plugin loaded.pluginCount: {}",
+    LOG_INFO("the device plugin loaded.pluginCount: {}",
                       m_pluma->loadFromFolder(PLUGIN_DIR, true));
     auto providers{std::vector<IDevicePluginProvider *>{}};
     m_pluma->getProviders(providers);
@@ -54,7 +54,7 @@ cxx::string_list<> Device::DevicePluginSet::loadPlugin()
     {
         if (!provider)
         {
-            cxx::logger::error("the provider is nullptr.");
+            LOG_ERROR("the provider is nullptr.");
 
             continue;
         }
@@ -66,7 +66,7 @@ cxx::string_list<> Device::DevicePluginSet::loadPlugin()
 
         if (!devicePlugin)
         {
-            cxx::logger::error("the devicePlugin is nullptr.provider:{}", reinterpret_cast<std::uintptr_t>(provider));
+            LOG_ERROR("the devicePlugin is nullptr.provider:{}", reinterpret_cast<std::uintptr_t>(provider));
 
             continue;
         }
@@ -75,7 +75,7 @@ cxx::string_list<> Device::DevicePluginSet::loadPlugin()
 
         if (id.empty())
         {
-            cxx::logger::error("the device plugin id is empty.devicePlugin:{}",
+            LOG_ERROR("the device plugin id is empty.devicePlugin:{}",
                                reinterpret_cast<std::uintptr_t>(devicePlugin.get()));
 
             continue;
@@ -84,14 +84,14 @@ cxx::string_list<> Device::DevicePluginSet::loadPlugin()
         if (m_devicePlugins.cend() != m_devicePlugins.find(id)
             || m_deviceSets.cend() != m_deviceSets.find(id))
         {
-            cxx::logger::error("the device plugin id is duplicated.id:{}", id);
+            LOG_ERROR("the device plugin id is duplicated.id:{}", id);
 
             continue;
         }
 
         if (static_cast<int>(::Device::ErrorCode::NoError) != devicePlugin->initial())
         {
-            cxx::logger::error("initial the device plugin failed.devicePlugin:{}",
+            LOG_ERROR("initial the device plugin failed.devicePlugin:{}",
                                reinterpret_cast<std::uintptr_t>(devicePlugin.get()));
 
             continue;
@@ -104,7 +104,7 @@ cxx::string_list<> Device::DevicePluginSet::loadPlugin()
 
         if (!deviceSet)
         {
-            cxx::logger::error("create the device set failed.devicePlugin:{}",
+            LOG_ERROR("create the device set failed.devicePlugin:{}",
                                reinterpret_cast<std::uintptr_t>(devicePlugin.get()));
             finalizeInitializedPlugin(devicePlugin.get());
 
@@ -115,7 +115,7 @@ cxx::string_list<> Device::DevicePluginSet::loadPlugin()
 
         if (!pluginInsertResult.second)
         {
-            cxx::logger::error("register the device plugin failed.id:{}", id);
+            LOG_ERROR("register the device plugin failed.id:{}", id);
             finalizeInitializedPlugin(devicePlugin.get());
 
             continue;
@@ -125,7 +125,7 @@ cxx::string_list<> Device::DevicePluginSet::loadPlugin()
 
         if (!setInsertResult.second)
         {
-            cxx::logger::error("register the device set failed.id:{}", id);
+            LOG_ERROR("register the device set failed.id:{}", id);
             m_devicePlugins.erase(pluginInsertResult.first);
             finalizeInitializedPlugin(devicePlugin.get());
 
@@ -194,7 +194,7 @@ void Device::DevicePluginSet::cleanupPlugin()
 
         if (static_cast<int>(::Device::ErrorCode::NoError) != devicePlugin->cleanup())
         {
-            cxx::logger::error("cleanup the device plugin failed.devicePlugin:{}", reinterpret_cast<std::uintptr_t>(devicePlugin));
+            LOG_ERROR("cleanup the device plugin failed.devicePlugin:{}", reinterpret_cast<std::uintptr_t>(devicePlugin));
         }
 
         DELETE(devicePlugin);

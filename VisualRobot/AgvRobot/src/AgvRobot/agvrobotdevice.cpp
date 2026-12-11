@@ -19,12 +19,12 @@ std::string AgvRobot::AgvRobotDevice::name() const
 
 int AgvRobot::AgvRobotDevice::open(const ::Device::Endpoint &endpoint)
 {
-    cxx::logger::info("open the agv robot device.");
+    LOG_INFO("open the agv robot device.");
     const auto networkEndpoint{dynamic_cast<::Device::NetworkEndpoint *>(const_cast<::Device::Endpoint *>(&endpoint))};
 
     CHECK_PTR_RETURN_VALUE(networkEndpoint, static_cast<int>(::Device::ErrorCode::EndpointTypeError))
 
-    cxx::logger::info("ipv4Addr:{}, port:{}", networkEndpoint->ipv4Addr, networkEndpoint->port);
+    LOG_INFO("ipv4Addr:{}, port:{}", networkEndpoint->ipv4Addr, networkEndpoint->port);
 
     /**
      * @brief Reports endpoint validation success without opening a transport or updating BaseDevice state.

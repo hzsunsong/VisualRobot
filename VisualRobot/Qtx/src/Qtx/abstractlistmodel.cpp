@@ -14,7 +14,7 @@ Qtx::AbstractListModel::AbstractListModel(QObject *parent)
 {
     Q_D(AbstractListModel);
 
-    if (!d) spdlog::error("AbstractListModel: private implementation allocation failed.");
+    if (!d) LOG_ERROR("AbstractListModel: private implementation allocation failed.");
 }
 
 Qtx::AbstractListModel::~AbstractListModel() = default;
@@ -44,7 +44,7 @@ QVariant Qtx::AbstractListModel::data(const QModelIndex &index, int role) const
 
     if (row < 0 || row >= static_cast<int>(d->items.size()))
     {
-        spdlog::debug("AbstractListModel::data: row {} is outside [0, {}).",
+        LOG_DEBUG("AbstractListModel::data: row {} is outside [0, {}).",
                       row, d->items.size());
 
         return {};
@@ -54,7 +54,7 @@ QVariant Qtx::AbstractListModel::data(const QModelIndex &index, int role) const
 
     if (!item)
     {
-        spdlog::error("AbstractListModel::data: null item at row {}.", row);
+        LOG_ERROR("AbstractListModel::data: null item at row {}.", row);
 
         return {};
     }
@@ -80,7 +80,7 @@ bool Qtx::AbstractListModel::setData(const QModelIndex &index, const QVariant &v
 
     if (!index.isValid() || index.model() != this || 0 != index.column())
     {
-        spdlog::warn("AbstractListModel::setData: invalid index.");
+        LOG_WARN("AbstractListModel::setData: invalid index.");
 
         return false;
     }
@@ -89,7 +89,7 @@ bool Qtx::AbstractListModel::setData(const QModelIndex &index, const QVariant &v
 
     if (row < 0 || row >= static_cast<int>(d->items.size()))
     {
-        spdlog::warn("AbstractListModel::setData: row {} is outside [0, {}).",
+        LOG_WARN("AbstractListModel::setData: row {} is outside [0, {}).",
                      row, d->items.size());
 
         return false;
@@ -101,14 +101,14 @@ bool Qtx::AbstractListModel::setData(const QModelIndex &index, const QVariant &v
 
     if (static_cast<int>(ModelRole::Id) == role)
     {
-        spdlog::warn("AbstractListModel::setData: the id role is immutable.");
+        LOG_WARN("AbstractListModel::setData: the id role is immutable.");
 
         return false;
     }
 
     if (static_cast<int>(ModelRole::Name) != role)
     {
-        spdlog::warn("AbstractListModel::setData: unsupported role {}.", role);
+        LOG_WARN("AbstractListModel::setData: unsupported role {}.", role);
 
         return false;
     }
@@ -140,7 +140,7 @@ QVariant Qtx::AbstractListModel::get(int row) const
 
     if (row < 0 || row >= static_cast<int>(d->items.size()))
     {
-        spdlog::warn("AbstractListModel::get: row {} is outside [0, {}).",
+        LOG_WARN("AbstractListModel::get: row {} is outside [0, {}).",
                      row, d->items.size());
 
         return {};
@@ -150,7 +150,7 @@ QVariant Qtx::AbstractListModel::get(int row) const
 
     if (!idx.isValid())
     {
-        spdlog::warn("AbstractListModel::get: invalid model index for row {}.", row);
+        LOG_WARN("AbstractListModel::get: invalid model index for row {}.", row);
 
         return {};
     }
@@ -174,7 +174,7 @@ cxx::list_item *Qtx::AbstractListModel::itemAt(int row)
 
     if (row < 0 || row >= static_cast<int>(d->items.size()))
     {
-        spdlog::warn("AbstractListModel::itemAt: row {} is outside [0, {}).",
+        LOG_WARN("AbstractListModel::itemAt: row {} is outside [0, {}).",
                      row, d->items.size());
 
         return nullptr;
@@ -182,7 +182,7 @@ cxx::list_item *Qtx::AbstractListModel::itemAt(int row)
 
     const auto item{d->items[static_cast<std::size_t>(row)].get()};
 
-    if (!item) spdlog::error("AbstractListModel::itemAt: null item at row {}.", row);
+    if (!item) LOG_ERROR("AbstractListModel::itemAt: null item at row {}.", row);
 
     return item;
 }
@@ -195,7 +195,7 @@ const cxx::list_item *Qtx::AbstractListModel::itemAt(int row) const
 
     if (row < 0 || row >= static_cast<int>(d->items.size()))
     {
-        spdlog::warn("AbstractListModel::itemAt: row {} is outside [0, {}).",
+        LOG_WARN("AbstractListModel::itemAt: row {} is outside [0, {}).",
                      row, d->items.size());
 
         return nullptr;
@@ -203,7 +203,7 @@ const cxx::list_item *Qtx::AbstractListModel::itemAt(int row) const
 
     const auto item{d->items[static_cast<std::size_t>(row)].get()};
 
-    if (!item) spdlog::error("AbstractListModel::itemAt: null item at row {}.", row);
+    if (!item) LOG_ERROR("AbstractListModel::itemAt: null item at row {}.", row);
 
     return item;
 }
@@ -222,7 +222,7 @@ bool Qtx::AbstractListModel::insert(int row, std::unique_ptr<cxx::list_item> &&i
     /** @brief Reject synchronous reentrant changes until the active notification sequence ends. */
     if (d->modifying)
     {
-        spdlog::warn("AbstractListModel::insert: rejected during an active modification.");
+        LOG_WARN("AbstractListModel::insert: rejected during an active modification.");
 
         return false;
     }
@@ -241,7 +241,7 @@ bool Qtx::AbstractListModel::set(const cxx::list_item *item)
     /** @brief Reject synchronous reentrant changes until the active notification sequence ends. */
     if (d->modifying)
     {
-        spdlog::warn("AbstractListModel::set: rejected during an active modification.");
+        LOG_WARN("AbstractListModel::set: rejected during an active modification.");
 
         return false;
     }
@@ -260,7 +260,7 @@ bool Qtx::AbstractListModel::move(int from, int to, int count)
     /** @brief Reject synchronous reentrant changes until the active notification sequence ends. */
     if (d->modifying)
     {
-        spdlog::warn("AbstractListModel::move: rejected during an active modification.");
+        LOG_WARN("AbstractListModel::move: rejected during an active modification.");
 
         return false;
     }
@@ -279,7 +279,7 @@ bool Qtx::AbstractListModel::remove(int row, int count)
     /** @brief Reject synchronous reentrant changes until the active notification sequence ends. */
     if (d->modifying)
     {
-        spdlog::warn("AbstractListModel::remove: rejected during an active modification.");
+        LOG_WARN("AbstractListModel::remove: rejected during an active modification.");
 
         return false;
     }
@@ -298,7 +298,7 @@ void Qtx::AbstractListModel::clear()
     /** @brief Reject synchronous reentrant changes until the active notification sequence ends. */
     if (d->modifying)
     {
-        spdlog::warn("AbstractListModel::clear: rejected during an active modification.");
+        LOG_WARN("AbstractListModel::clear: rejected during an active modification.");
 
         return;
     }

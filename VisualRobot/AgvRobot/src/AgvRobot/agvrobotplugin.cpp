@@ -20,14 +20,14 @@ std::string AgvRobot::AgvRobotPlugin::id() const
 
 int AgvRobot::AgvRobotPlugin::initial()
 {
-    cxx::logger::info("initial the agv robot plugin.");
+    LOG_INFO("initial the agv robot plugin.");
 
     return static_cast<int>(Device::ErrorCode::NoError);
 }
 
 Device::DeviceSet *AgvRobot::AgvRobotPlugin::deviceSet()
 {
-    cxx::logger::info("create the agv robot device set.");
+    LOG_INFO("create the agv robot device set.");
 
     if (m_deviceSet) return m_deviceSet.get();
 
@@ -38,7 +38,7 @@ Device::DeviceSet *AgvRobot::AgvRobotPlugin::deviceSet()
 
 int AgvRobot::AgvRobotPlugin::cleanup()
 {
-    cxx::logger::info("cleanup the agv robot.");
+    LOG_INFO("cleanup the agv robot.");
 
     return static_cast<int>(Device::ErrorCode::NoError);
 }

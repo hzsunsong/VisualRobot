@@ -71,6 +71,19 @@ namespace cxx
         }
 
         /**
+         * @brief Forwards a trace-level message with the captured call-site source location.
+         * @tparam Args The formatting argument types.
+         * @param source The file, line, and function captured at the logging call site.
+         * @param format The format string.
+         * @param args The arguments used to format the message before crossing the DLL boundary.
+         */
+        template <typename... Args>
+        static void trace(spdlog::source_loc source, spdlog::format_string_t<Args...> format, Args &&...args)
+        {
+            log(source, spdlog::level::trace, spdlog::fmt_lib::format(format, std::forward<Args>(args)...));
+        }
+
+        /**
          * @brief Formats a debug-level message and forwards it to the DLL logging backend.
          * @tparam Args The formatting argument types.
          * @param format The format string.
@@ -80,6 +93,19 @@ namespace cxx
         static void debug(spdlog::format_string_t<Args...> format, Args &&...args)
         {
             log(spdlog::level::debug, spdlog::fmt_lib::format(format, std::forward<Args>(args)...));
+        }
+
+        /**
+         * @brief Forwards a debug-level message with the captured call-site source location.
+         * @tparam Args The formatting argument types.
+         * @param source The file, line, and function captured at the logging call site.
+         * @param format The format string.
+         * @param args The arguments used to format the message before crossing the DLL boundary.
+         */
+        template <typename... Args>
+        static void debug(spdlog::source_loc source, spdlog::format_string_t<Args...> format, Args &&...args)
+        {
+            log(source, spdlog::level::debug, spdlog::fmt_lib::format(format, std::forward<Args>(args)...));
         }
 
         /**
@@ -95,6 +121,19 @@ namespace cxx
         }
 
         /**
+         * @brief Forwards an info-level message with the captured call-site source location.
+         * @tparam Args The formatting argument types.
+         * @param source The file, line, and function captured at the logging call site.
+         * @param format The format string.
+         * @param args The arguments used to format the message before crossing the DLL boundary.
+         */
+        template <typename... Args>
+        static void info(spdlog::source_loc source, spdlog::format_string_t<Args...> format, Args &&...args)
+        {
+            log(source, spdlog::level::info, spdlog::fmt_lib::format(format, std::forward<Args>(args)...));
+        }
+
+        /**
          * @brief Formats a warning-level message and forwards it to the DLL logging backend.
          * @tparam Args The formatting argument types.
          * @param format The format string.
@@ -104,6 +143,19 @@ namespace cxx
         static void warn(spdlog::format_string_t<Args...> format, Args &&...args)
         {
             log(spdlog::level::warn, spdlog::fmt_lib::format(format, std::forward<Args>(args)...));
+        }
+
+        /**
+         * @brief Forwards a warning-level message with the captured call-site source location.
+         * @tparam Args The formatting argument types.
+         * @param source The file, line, and function captured at the logging call site.
+         * @param format The format string.
+         * @param args The arguments used to format the message before crossing the DLL boundary.
+         */
+        template <typename... Args>
+        static void warn(spdlog::source_loc source, spdlog::format_string_t<Args...> format, Args &&...args)
+        {
+            log(source, spdlog::level::warn, spdlog::fmt_lib::format(format, std::forward<Args>(args)...));
         }
 
         /**
@@ -119,6 +171,19 @@ namespace cxx
         }
 
         /**
+         * @brief Forwards an error-level message with the captured call-site source location.
+         * @tparam Args The formatting argument types.
+         * @param source The file, line, and function captured at the logging call site.
+         * @param format The format string.
+         * @param args The arguments used to format the message before crossing the DLL boundary.
+         */
+        template <typename... Args>
+        static void error(spdlog::source_loc source, spdlog::format_string_t<Args...> format, Args &&...args)
+        {
+            log(source, spdlog::level::err, spdlog::fmt_lib::format(format, std::forward<Args>(args)...));
+        }
+
+        /**
          * @brief Formats a critical-level message and forwards it to the DLL logging backend.
          * @tparam Args The formatting argument types.
          * @param format The format string.
@@ -129,6 +194,19 @@ namespace cxx
         {
             log(spdlog::level::critical, spdlog::fmt_lib::format(format, std::forward<Args>(args)...));
         }
+
+        /**
+         * @brief Forwards a critical-level message with the captured call-site source location.
+         * @tparam Args The formatting argument types.
+         * @param source The file, line, and function captured at the logging call site.
+         * @param format The format string.
+         * @param args The arguments used to format the message before crossing the DLL boundary.
+         */
+        template <typename... Args>
+        static void critical(spdlog::source_loc source, spdlog::format_string_t<Args...> format, Args &&...args)
+        {
+            log(source, spdlog::level::critical, spdlog::fmt_lib::format(format, std::forward<Args>(args)...));
+        }
     private:
         /**
          * @brief Writes through the same DLL-local logger registry used during initialization.
@@ -138,6 +216,16 @@ namespace cxx
          * @param message The formatted message, copied into the asynchronous queue before returning.
          */
         static CXX_EXPORT void log(spdlog::level::level_enum log_level, const std::string &message);
+
+        /**
+         * @brief Writes through the same DLL-local logger registry with call-site source information.
+         * @param source The file, line, and function of the logging call site.
+         * @param log_level The severity of the formatted message.
+         * @param message The formatted message, copied into the asynchronous queue before returning.
+         */
+        static CXX_EXPORT void log(spdlog::source_loc source,
+                                   spdlog::level::level_enum log_level,
+                                   const std::string &message);
 
         /**
          * @brief Flushes all pending log messages and shuts down spdlog.

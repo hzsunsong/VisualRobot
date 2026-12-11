@@ -51,7 +51,7 @@ void DeviceBase::BaseDeviceSet::cleanup()
 
         if (static_cast<int>(::Device::ErrorCode::NoError) != device->close())
         {
-            cxx::logger::error("close the device failed.id:{}", device->id());
+            LOG_ERROR("close the device failed.id:{}", device->id());
         }
     });
 

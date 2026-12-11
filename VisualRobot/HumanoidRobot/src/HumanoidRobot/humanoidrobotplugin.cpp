@@ -20,14 +20,14 @@ std::string HumanoidRobot::HumanoidRobotPlugin::id() const
 
 int HumanoidRobot::HumanoidRobotPlugin::initial()
 {
-    cxx::logger::info("initial the humanoid robot plugin.");
+    LOG_INFO("initial the humanoid robot plugin.");
 
     return static_cast<int>(Device::ErrorCode::NoError);
 }
 
 Device::DeviceSet *HumanoidRobot::HumanoidRobotPlugin::deviceSet()
 {
-    cxx::logger::info("create the humanoid robot device set.");
+    LOG_INFO("create the humanoid robot device set.");
 
     if (m_deviceSet) return m_deviceSet.get();
 
@@ -41,7 +41,7 @@ Device::DeviceSet *HumanoidRobot::HumanoidRobotPlugin::deviceSet()
 
 int HumanoidRobot::HumanoidRobotPlugin::cleanup()
 {
-    cxx::logger::info("cleanup the humanoid robot.");
+    LOG_INFO("cleanup the humanoid robot.");
 
     return static_cast<int>(Device::ErrorCode::NoError);
 }

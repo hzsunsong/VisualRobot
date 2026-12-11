@@ -53,7 +53,7 @@ void cxx::spdlog_guard::initial(const std::string &filename_prefix, const std::o
             spdlog::flush_on(log_level_t);
         }
 
-        spdlog::set_pattern("[%Y-%m-%d %H:%M:%S.%e] [thread: %t] [%^%l%$] %v");
+        spdlog::set_pattern("[%Y-%m-%d %H:%M:%S.%e] [thread: %t] [%^%l%$] [%!:%#] %v");
     }
     catch (const spdlog::spdlog_ex &ex)
     {
@@ -72,6 +72,13 @@ void cxx::spdlog_guard::initial(const std::string &filename_prefix, const std::o
 void cxx::spdlog_guard::log(spdlog::level::level_enum log_level, const std::string &message)
 {
     spdlog::log(log_level, "{}", message);
+}
+
+void cxx::spdlog_guard::log(spdlog::source_loc source,
+                            spdlog::level::level_enum log_level,
+                            const std::string &message)
+{
+    spdlog::log(source, log_level, "{}", message);
 }
 
 void cxx::spdlog_guard::cleanup()
