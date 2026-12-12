@@ -139,7 +139,7 @@ namespace cxx
         }
 
         /**
-         * @brief Forwards an audit message at info level through spdlog_guard.
+         * @brief Forwards an audit message rendered with the audit level tag.
          * @tparam Args The formatting argument types.
          * @param format The format string.
          * @param args The arguments forwarded without preformatting the message.
@@ -147,11 +147,11 @@ namespace cxx
         template <typename... Args>
         static void audit(spdlog::format_string_t<Args...> format, Args &&...args)
         {
-            spdlog_guard::info(format, std::forward<Args>(args)...);
+            spdlog_guard::audit(format, std::forward<Args>(args)...);
         }
 
         /**
-         * @brief Forwards an audit message at info level with its call-site source location.
+         * @brief Forwards an audit message with its call-site source location and audit level tag.
          * @tparam Args The formatting argument types.
          * @param source The file, line, and function captured at the logging call site.
          * @param format The format string.
@@ -160,7 +160,7 @@ namespace cxx
         template <typename... Args>
         static void audit(spdlog::source_loc source, spdlog::format_string_t<Args...> format, Args &&...args)
         {
-            spdlog_guard::info(source, format, std::forward<Args>(args)...);
+            spdlog_guard::audit(source, format, std::forward<Args>(args)...);
         }
 
         /**

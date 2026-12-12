@@ -207,6 +207,31 @@ namespace cxx
         {
             log(source, spdlog::level::critical, spdlog::fmt_lib::format(format, std::forward<Args>(args)...));
         }
+
+        /**
+         * @brief Formats an audit message and forwards it to the DLL logging backend.
+         * @tparam Args The formatting argument types.
+         * @param format The format string.
+         * @param args The arguments used to format the message before crossing the DLL boundary.
+         */
+        template <typename... Args>
+        static void audit(spdlog::format_string_t<Args...> format, Args &&...args)
+        {
+            audit_log(spdlog::source_loc{}, spdlog::fmt_lib::format(format, std::forward<Args>(args)...));
+        }
+
+        /**
+         * @brief Forwards an audit message with the captured call-site source location.
+         * @tparam Args The formatting argument types.
+         * @param source The file, line, and function captured at the logging call site.
+         * @param format The format string.
+         * @param args The arguments used to format the message before crossing the DLL boundary.
+         */
+        template <typename... Args>
+        static void audit(spdlog::source_loc source, spdlog::format_string_t<Args...> format, Args &&...args)
+        {
+            audit_log(source, spdlog::fmt_lib::format(format, std::forward<Args>(args)...));
+        }
     private:
         /**
          * @brief Writes through the same DLL-local logger registry used during initialization.
@@ -226,6 +251,13 @@ namespace cxx
         static CXX_EXPORT void log(spdlog::source_loc source,
                                    spdlog::level::level_enum log_level,
                                    const std::string &message);
+
+        /**
+         * @brief Writes an audit-tagged message through the DLL-local logger registry.
+         * @param source The file, line, and function of the logging call site.
+         * @param message The formatted message, copied into the asynchronous queue before returning.
+         */
+        static CXX_EXPORT void audit_log(spdlog::source_loc source, const std::string &message);
 
         /**
          * @brief Flushes all pending log messages and shuts down spdlog.
