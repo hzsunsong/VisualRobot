@@ -3,7 +3,10 @@
  * @brief Single navigation item rendered inside VerticalTabView.
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import QuickTheme 1.0
 
@@ -52,22 +55,14 @@ Item {
 
     ColumnLayout {
         anchors {
-            fill: parent
+            left: parent.left
+            right: parent.right
+            verticalCenter: parent.verticalCenter
             leftMargin: __private.buttonPaddingHorizontal
             rightMargin: __private.buttonPaddingHorizontal
-            topMargin: __private.buttonPaddingVertical
-            bottomMargin: __private.buttonPaddingVertical
         }
 
         spacing: __private.iconTextSpacing
-
-        /** @brief Prevents scaled content from painting over adjacent rail entries. */
-        clip: true
-
-        Item {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-        }
 
         Image {
             Layout.alignment: Qt.AlignHCenter
@@ -83,7 +78,13 @@ Item {
             }
 
             fillMode: Image.PreserveAspectFit
-            opacity: __private.iconOpacity
+
+            layer.enabled: true
+            layer.smooth: true
+            layer.effect: MultiEffect {
+                colorization: 1.0
+                colorizationColor: __private.iconColor
+            }
         }
 
         Text {
@@ -93,6 +94,7 @@ Item {
             color: __private.textColor
 
             font {
+                family: QuickTheme.token("fontFamily")
                 pixelSize: __private.fontPixelSize
                 weight: __private.fontWeight
             }
@@ -102,11 +104,6 @@ Item {
             elide: Text.ElideRight
             wrapMode: Text.NoWrap
             maximumLineCount: 1
-        }
-
-        Item {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
         }
     }
 
@@ -143,10 +140,10 @@ Item {
         readonly property real buttonPaddingHorizontal: QuickKitDef.dp(2)
 
         /** @brief Vertical padding inside the tab button in design units. */
-        readonly property real buttonPaddingVertical: QuickKitDef.dp(6)
+        readonly property real buttonPaddingVertical: QuickKitDef.dp(7)
 
         /** @brief Spacing between the icon and the label in design units. */
-        readonly property real iconTextSpacing: QuickKitDef.dp(4)
+        readonly property real iconTextSpacing: QuickKitDef.dp(5)
 
         /** @brief Preferred icon edge length in design units. */
         readonly property real iconSize: QuickKitDef.dp(21)
@@ -158,13 +155,14 @@ Item {
         readonly property real indicatorInset: QuickKitDef.dp(14)
 
         /** @brief Scaled font size in pixels resolved from the theme. */
-        readonly property real fontPixelSize: QuickKitDef.sp(QuickTheme.token("typography.bodyMedium.size"))
+        readonly property real fontPixelSize: QuickKitDef.sp(QuickTheme.token("typography.labelMedium.size"))
 
-        /** @brief Font weight resolved from the theme. */
+        /** @brief Font weight inherited from the prototype body text. */
         readonly property int fontWeight: QuickTheme.token("typography.bodyMedium.weight")
 
         /** @brief Text color for the normal state. */
-        readonly property color normalTextColor: QuickTheme.token("color.onSurfaceVariant")
+        readonly property color normalTextColor: QuickTheme.token("verticalTab.normalText",
+                                                                  QuickTheme.token("color.onSurfaceVariant"))
 
         /** @brief Text color for the hovered state. */
         readonly property color hoveredTextColor: QuickTheme.token("color.onSurface")
@@ -173,10 +171,12 @@ Item {
         readonly property color selectedTextColor: QuickTheme.token("color.primary")
 
         /** @brief Background color for the normal state. */
-        readonly property color normalBackgroundColor: QuickTheme.token("color.surface")
+        readonly property color normalBackgroundColor: QuickTheme.token("verticalTab.normalBackground",
+                                                                       "transparent")
 
         /** @brief Background color for the hovered state. */
-        readonly property color hoveredBackgroundColor: QuickTheme.token("color.surfaceContainer")
+        readonly property color hoveredBackgroundColor: QuickTheme.token("verticalTab.hoveredBackground",
+                                                                        QuickTheme.token("color.surfaceContainer"))
 
         /** @brief Background color for the selected state. */
         readonly property color selectedBackgroundColor: QuickTheme.token("color.secondaryContainer")
@@ -194,7 +194,7 @@ Item {
                                                           : (__private.isHovered ? hoveredTextColor
                                                                                  : normalTextColor)
 
-        /** @brief Icon opacity selected by the current interaction state. */
-        readonly property real iconOpacity: root.isCurrent ? 1.0 : (__private.isHovered ? 0.9 : 0.75)
+        /** @brief Icon color follows the text color because the prototype icons use currentColor. */
+        readonly property color iconColor: __private.textColor
     }
 }

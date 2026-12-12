@@ -63,8 +63,12 @@ Item {
             text: modelData.name
             highlighted: ListView.isCurrentItem
 
-            palette {
-                windowText: robotDelegate.highlighted ? __private.selectedForeground : __private.foreground
+            contentItem: Text {
+                text: robotDelegate.text
+                font: robotDelegate.font
+                color: robotDelegate.highlighted ? __private.selectedForeground : __private.foreground
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
             }
 
             background: Rectangle {

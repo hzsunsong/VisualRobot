@@ -6,48 +6,48 @@
         "transparent": "#00000000",
         "neutral": {
           "0": "#FFFFFF",
-          "10": "#FAFAFA",
-          "25": "#F5F5F5",
-          "50": "#F0F0F0",
-          "100": "#E0E0E0",
-          "200": "#D6D6D6",
-          "300": "#C8C8C8",
-          "400": "#9A9A9A",
-          "500": "#666666",
-          "600": "#4A4A4A",
-          "700": "#414141",
-          "800": "#333333",
-          "900": "#1E1E1E",
-          "950": "#121212",
+          "10": "#F8FAFC",
+          "25": "#F1F5F9",
+          "50": "#E2E8F0",
+          "100": "#CBD5E1",
+          "200": "#94A3B8",
+          "300": "#64748B",
+          "400": "#475569",
+          "500": "#334155",
+          "600": "#1E293B",
+          "700": "#0F172A",
+          "800": "#0B1120",
+          "900": "#020617",
+          "950": "#010409",
           "1000": "#000000"
         },
         "primary": {
-          "40": "#EFF6FF",
-          "90": "#1F3F7A",
-          "500": "#2F6FEB",
-          "600": "#255BCA",
-          "700": "#1D4AA6"
+          "40": "#DBEAFE",
+          "90": "#1E3A8A",
+          "500": "#1D4ED8",
+          "600": "#1E40AF",
+          "700": "#1E3A8A"
         },
         "secondary": {
-          "40": "#E8F5E9",
-          "90": "#1B5E20",
-          "500": "#4CAF50",
-          "600": "#388E3C",
-          "700": "#2E7D32"
+          "40": "#CCFBF1",
+          "90": "#134E4A",
+          "500": "#0F766E",
+          "600": "#115E59",
+          "700": "#134E4A"
         },
         "tertiary": {
-          "40": "#F3E5F5",
-          "90": "#4A148C",
-          "500": "#9C27B0",
-          "600": "#7B1FA2",
-          "700": "#6A1B9A"
+          "40": "#EDE9FE",
+          "90": "#5B21B6",
+          "500": "#7C3AED",
+          "600": "#6D28D9",
+          "700": "#5B21B6"
         },
         "error": {
-          "40": "#FFEBEE",
-          "90": "#B71C1C",
-          "500": "#D32F2F",
-          "600": "#C62828",
-          "700": "#B71C1C"
+          "40": "#FEE2E2",
+          "90": "#991B1B",
+          "500": "#DC2626",
+          "600": "#B91C1C",
+          "700": "#991B1B"
         }
       },
       "spacing": {
@@ -126,8 +126,8 @@
         "onPrimaryContainer": "{primitive.color.primary.90}",
         "secondary": "{primitive.color.secondary.500}",
         "onSecondary": "{primitive.color.neutral.0}",
-        "secondaryContainer": "{primitive.color.secondary.40}",
-        "onSecondaryContainer": "{primitive.color.secondary.90}",
+        "secondaryContainer": "{primitive.color.primary.40}",
+        "onSecondaryContainer": "{primitive.color.primary.90}",
         "tertiary": "{primitive.color.tertiary.500}",
         "onTertiary": "{primitive.color.neutral.0}",
         "tertiaryContainer": "{primitive.color.tertiary.40}",
@@ -137,9 +137,9 @@
         "errorContainer": "{primitive.color.error.40}",
         "onErrorContainer": "{primitive.color.error.90}",
         "surface": "{primitive.color.neutral.0}",
-        "onSurface": "{primitive.color.neutral.900}",
+        "onSurface": "{primitive.color.neutral.700}",
         "surfaceVariant": "{primitive.color.neutral.50}",
-        "onSurfaceVariant": "{primitive.color.neutral.700}",
+        "onSurfaceVariant": "{primitive.color.neutral.400}",
         "surfaceContainerLowest": "{primitive.color.neutral.0}",
         "surfaceContainerLow": "{primitive.color.neutral.10}",
         "surfaceContainer": "{primitive.color.neutral.25}",
@@ -147,11 +147,11 @@
         "surfaceContainerHighest": "{primitive.color.neutral.100}",
         "surfaceDim": "{primitive.color.neutral.100}",
         "surfaceBright": "{primitive.color.neutral.0}",
-        "outline": "{primitive.color.neutral.400}",
-        "outlineVariant": "{primitive.color.neutral.300}",
-        "inverseSurface": "{primitive.color.neutral.900}",
+        "outline": "{primitive.color.neutral.200}",
+        "outlineVariant": "{primitive.color.neutral.100}",
+        "inverseSurface": "{primitive.color.neutral.700}",
         "inverseOnSurface": "{primitive.color.neutral.0}",
-        "inversePrimary": "{primitive.color.primary.40}",
+        "inversePrimary": "{primitive.color.primary.500}",
         "shadow": "{primitive.color.neutral.1000}",
         "scrim": "{primitive.color.neutral.1000}"
       },
@@ -233,6 +233,11 @@
         "level5": "{primitive.elevation.level5}"
       }
     },
-    "component": {}
+    "component": {
+      "verticalTab.railBackground": "{primitive.color.neutral.25}",
+      "verticalTab.normalBackground": "{primitive.color.transparent}",
+      "verticalTab.normalText": "{primitive.color.neutral.400}",
+      "verticalTab.hoveredBackground": "{primitive.color.neutral.50}"
+    }
   }
 }

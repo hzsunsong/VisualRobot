@@ -223,7 +223,7 @@ Item {
         id: __private
 
         /** @brief Width of the navigation rail panel in design units. */
-        readonly property real tabBarWidth: QuickKitDef.dp(64)
+        readonly property real tabBarWidth: QuickKitDef.dp(66)
 
         /** @brief Horizontal padding between rail items and rail edges in design units. */
         readonly property real railPaddingHorizontal: QuickKitDef.dp(7)
@@ -234,8 +234,11 @@ Item {
         /** @brief Bottom padding applied to the item list in design units. */
         readonly property real railPaddingBottom: QuickKitDef.dp(8)
 
-        /** @brief Preferred height of a page item in design units, sized to contain scaled content. */
-        readonly property real tabBarHeight: QuickKitDef.dp(60)
+        /** @brief Minimum height of a rail item from the prototype. */
+        readonly property real tabBarMinimumHeight: QuickKitDef.dp(55)
+
+        /** @brief Natural height of a rail item: 7px padding + 21px icon + 5px gap + 18px text line + 7px padding. */
+        readonly property real tabBarHeight: Math.max(tabBarMinimumHeight, QuickKitDef.dp(58))
 
         /** @brief Height reserved for a separator item in design units. */
         readonly property real separatorHeight: QuickKitDef.dp(17)
@@ -250,10 +253,11 @@ Item {
         readonly property real borderWidth: QuickKitDef.dp(1)
 
         /** @brief Background color of the navigation rail. */
-        readonly property color railBackgroundColor: QuickTheme.token("color.surfaceContainerLow")
+        readonly property color railBackgroundColor: QuickTheme.token("verticalTab.railBackground",
+                                                                    QuickTheme.token("color.surfaceContainerLow"))
 
         /** @brief Color of the rail border line. */
-        readonly property color railBorderColor: QuickTheme.token("color.outlineVariant")
+        readonly property color railBorderColor: QuickTheme.token("color.outline")
 
         /** @brief Color of separator lines. */
         readonly property color separatorColor: QuickTheme.token("color.outlineVariant")

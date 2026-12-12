@@ -26,6 +26,9 @@ endif()
 # @brief Opt in to the Qt 6 QML module resource prefix behavior.
 qt_policy(SET QTP0001 NEW)
 
+# @brief Generate qmldir files for QML files kept in module subdirectories.
+qt_policy(SET QTP0004 NEW)
+
 # @brief Treat QML module dependencies declared with TARGET as CMake targets.
 qt_policy(SET QTP0005 NEW)
 
@@ -44,6 +47,7 @@ qt_add_qml_module(${PROJECT_NAME}
         src/QuickKit/i18nset.cpp
         src/QuickKit/tabviewmodel.cpp
     DEPENDENCIES
+        QtQuick.Effects
         TARGET QuickTheme
     RESOURCES
         res.qrc

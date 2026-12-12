@@ -529,6 +529,18 @@ readonly property color textColor: Theme.styleToken("control.text",
 - 状态相关样式使用三元表达式，并在 `__private` 中集中定义，例如选中/未选中颜色。
 - 主题 token 路径命名与组件名保持一致，便于后续统一覆盖。
 
+### 8.3 主题文件 token 一致性
+
+修改主题相关代码或任一 `.theme` 文件时，必须确保所有主题文件使用完全一致的 token 字段结构，只有具体值允许不同。
+
+规则：
+
+- `primitive`、`semantic`、`component` 三层的字段路径与字段类型必须完全一致。
+- 新增、删除或重命名 token 时，必须同步修改所有 `.theme` 文件，不允许某个主题独占字段。
+- 字段值、颜色值以及 alias 指向可以按主题不同而不同；alias 指向视为该字段的值，不要求跨主题一致。
+- `component` 字段尤其必须一一对应，不允许一个主题存在而另一个主题缺失。
+- 只有确实没有对应 semantic token、且属于某个控件专属特殊值时，才允许加入 `component`；能用 semantic token 表达的值一律不得加入 `component`，避免 token 污染。
+
 ## 9. 模型、视图与页面管理
 
 - 非必要情况下不使用 QML model（如 `ListModel`），优先使用 C++ model，以提高程序性能；复杂页面对象使用 `Component`。
@@ -615,6 +627,7 @@ readonly property color textColor: Theme.styleToken("control.text",
 - [ ] 布局方式选择符合场景：需要空间分配时用 `Layout`，简单相对关系用 `anchors`，固定坐标仅用于静态或业务层像素级定位。
 - [ ] 设计尺寸通过 `dp()` 换算，统一缩放字体使用 `font.pixelSize` 与 `sp()`，未同时设置 `font.pointSize`，未重复 DPI 缩放。
 - [ ] 颜色、字体通过统一主题解析接口获取；设计尺寸通过 `dp()` / `sp()` 换算，固有尺寸和布局偏好除外。
+- [ ] 所有 `.theme` 文件的 token 字段路径与类型完全一致，仅字段值不同；`component` 字段一一对应且未发生 token 污染。
 - [ ] 注释为英文 Doxygen 格式，文件头包含 `@file` 与 `@brief`。
 - [ ] 集合操作通过统一函数维护，未暴露内部 model。
 - [ ] 用户可见文本使用 `qsTr()`，且 `qsTr()` 中只填写英文源字符串，内部标识未被翻译。

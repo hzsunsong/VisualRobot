@@ -15,6 +15,9 @@ find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Quick Qml)
 # @brief Opt in to the Qt 6 QML module resource prefix behavior.
 qt_policy(SET QTP0001 NEW)
 
+# @brief Generate qmldir files for QML files kept in module subdirectories.
+qt_policy(SET QTP0004 NEW)
+
 # @brief Register QuickTheme.qml as the singleton theme entry of the QML module.
 set_source_files_properties(qml/QuickTheme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
