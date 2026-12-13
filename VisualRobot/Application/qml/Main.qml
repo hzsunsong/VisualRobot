@@ -377,18 +377,15 @@ ApplicationWindow {
         __private.updateScaleFactor()
         __private.syncThemeSelection()
         I18nSet.initialize(__private.supportedLocales,
-                           __private.englishLocaleName,
+                           __private.simplifiedChineseLocaleName,
                            __private.qmPathTemplate)
         __private.syncLanguageSelection()
     }
 
-    HorizontalTabView {
+    VerticalTabView {
         id: tabView
 
-        anchors {
-            fill: parent
-            topMargin: QuickKitDef.dp(4)
-        }
+        anchors.fill: parent
 
         Component.onCompleted: {
             __private.loadApplicationPlugins()
@@ -554,7 +551,7 @@ ApplicationWindow {
             }
         }
 
-        /** @brief Loads application plugin pages into the tab view. */
+        /** @brief Loads application plugin pages into the vertical navigation view. */
         function loadApplicationPlugins() : void {
             tabView.clear()
             $app.loadApplicationPlugins()
