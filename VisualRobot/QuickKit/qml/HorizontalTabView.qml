@@ -18,18 +18,25 @@ Item {
     /** @brief Total number of tab rows in the model. */
     readonly property int count: stackPage.count
 
-    /** @brief Emitted when the user requests closing a tab. */
-    signal tabCloseRequested(int index)
+    /** @brief Whether pages added without an explicit close state expose a close action. */
+    property bool defaultIsClosable: true
+
+    /** @brief Zero-based index of the home tab, or -1 when no tab is pinned as home. */
+    property int homeTabIndex: 0
+
+    /** @brief Emitted after a user-requested tab has been removed from the view. */
+    signal tabClosed(int index)
 
     /**
      * @brief Adds a page tab to the end of the model.
      * @param[in] icon Resource path of the tab icon.
      * @param[in] text Display text of the tab.
      * @param[in] page Component rendered when the tab is active.
-     * @param[in] isClosable Whether the tab exposes a close action.
+     * @note The page uses defaultIsClosable unless callers update it with setClosable();
+     *       the tab at homeTabIndex remains non-closable.
      */
-    function append(icon : string, text : string, page : Component, isClosable : bool) : void {
-        __private.append(icon, text, page, isClosable)
+    function append(icon : string, text : string, page : Component) : void {
+        __private.append(icon, text, page)
     }
 
     /**
@@ -54,10 +61,11 @@ Item {
      * @param[in] icon Resource path of the tab icon.
      * @param[in] text Display text of the tab.
      * @param[in] page Component rendered when the tab is active.
-     * @param[in] isClosable Whether the tab exposes a close action.
+     * @note The page uses defaultIsClosable unless callers update it with setClosable();
+     *       the tab at homeTabIndex remains non-closable.
      */
-    function insert(index : int, icon : string, text : string, page : Component, isClosable : bool) : void {
-        __private.insert(index, icon, text, page, isClosable)
+    function insert(index : int, icon : string, text : string, page : Component) : void {
+        __private.insert(index, icon, text, page)
     }
 
     /**
@@ -139,10 +147,10 @@ Item {
                 icon: tabBarDelegate.model.icon
                 text: tabBarDelegate.model.text
                 isCurrent: stackPage.currentIndex === tabBarDelegate.index
-                isClosable: tabBarDelegate.model.isClosable
+                isClosable: !!tabBarDelegate.model.isClosable && tabBarDelegate.index !== root.homeTabIndex
 
                 onClicked: __private.setCurrentIndex(tabBarDelegate.index)
-                onCloseClicked: __private.requestTabClose(tabBarDelegate.index)
+                onCloseClicked: __private.closeTab(tabBarDelegate.index)
             }
         }
 
@@ -192,10 +200,9 @@ Item {
          * @param[in] icon Resource path of the tab icon.
          * @param[in] text Display text of the tab.
          * @param[in] page Component rendered when the tab is active.
-         * @param[in] isClosable Whether the tab exposes a close action.
          */
-        function append(icon : string, text : string, page : Component, isClosable : bool) : void {
-            stackPage.append(icon, text, page, isClosable)
+        function append(icon : string, text : string, page : Component) : void {
+            stackPage.append(icon, text, page, root.defaultIsClosable)
         }
 
         /**
@@ -220,10 +227,9 @@ Item {
          * @param[in] icon Resource path of the tab icon.
          * @param[in] text Display text of the tab.
          * @param[in] page Component rendered when the tab is active.
-         * @param[in] isClosable Whether the tab exposes a close action.
          */
-        function insert(index : int, icon : string, text : string, page : Component, isClosable : bool) : void {
-            stackPage.insert(index, icon, text, page, isClosable)
+        function insert(index : int, icon : string, text : string, page : Component) : void {
+            stackPage.insert(index, icon, text, page, root.defaultIsClosable)
         }
 
         /**
@@ -237,11 +243,25 @@ Item {
         }
 
         /**
-         * @brief Implements requesting tab closure.
-         * @param[in] index Zero-based tab index requested for closure.
+         * @brief Implements removing a user-requested tab and notifying observers.
+         * @param[in] index Zero-based tab index to remove.
          */
-        function requestTabClose(index : int) : void {
-            root.tabCloseRequested(index)
+        function closeTab(index : int) : void {
+            if (index < 0 || index >= stackPage.count) {
+                console.warn("Failed to close horizontal tab; invalid index:", index)
+
+                return
+            }
+
+            if (root.homeTabIndex >= 0 && index === root.homeTabIndex) {
+                console.warn("Failed to close horizontal tab; home tab cannot be closed:", index)
+
+                return
+            }
+
+            stackPage.remove(index, 1)
+
+            root.tabClosed(index)
         }
 
         /**

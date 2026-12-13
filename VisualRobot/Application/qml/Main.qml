@@ -390,8 +390,6 @@ ApplicationWindow {
             topMargin: QuickKitDef.dp(4)
         }
 
-        onTabCloseRequested: (index) => __private.closeApplicationPluginTab(index)
-
         Component.onCompleted: {
             __private.loadApplicationPlugins()
         }
@@ -426,12 +424,6 @@ ApplicationWindow {
 
         /** @brief Uniform scale factor that keeps layout and fonts in sync. */
         readonly property real uiScale: Math.min(widthScale, heightScale)
-
-        /** @brief Stable plugin id kept open as the non-closable work tab. */
-        readonly property string fixedPluginId: "MonitorPlugin"
-
-        /** @brief Stable plugin ids of the tabs currently loaded into the view. */
-        property var openPluginIds: []
 
         /** @brief Registered name of the built-in dark theme. */
         readonly property string darkThemeName: "Dark"
@@ -549,9 +541,7 @@ ApplicationWindow {
             englishMenuItem.checked = __private.activeLocaleName === __private.englishLocaleName
         }
 
-        /**
-         * @brief Refreshes labels of the plugin tabs that remain open.
-         */
+        /** @brief Refreshes navigation labels produced by C++ plugin descriptors. */
         function refreshPluginLabels() : void {
             const applicationPlugins = $app.applicationPlugins()
 
@@ -560,35 +550,13 @@ ApplicationWindow {
 
                 if (null === applicationPlugin) continue
 
-                const tabIndex = openPluginIds.indexOf(applicationPlugin["id"])
-
-                if (tabIndex >= 0) tabView.setText(tabIndex, applicationPlugin["name"])
+                tabView.setText(i, applicationPlugin["name"])
             }
         }
 
-        /**
-         * @brief Closes a plugin tab previously loaded into the horizontal view.
-         * @param[in] index Zero-based tab index requested for closure.
-         */
-        function closeApplicationPluginTab(index : int) : void {
-            if (index < 0 || index >= openPluginIds.length) {
-                console.warn("Failed to close application plugin tab; invalid index:", index)
-
-                return
-            }
-
-            const pluginId = openPluginIds[index]
-
-            tabView.remove(index, 1)
-            openPluginIds.splice(index, 1)
-
-            console.log("Closed application plugin tab:", pluginId)
-        }
-
-        /** @brief Loads application plugin pages into the horizontal tab view. */
+        /** @brief Loads application plugin pages into the tab view. */
         function loadApplicationPlugins() : void {
             tabView.clear()
-            openPluginIds = []
             $app.loadApplicationPlugins()
 
             const applicationPlugins = $app.applicationPlugins()
@@ -605,17 +573,14 @@ ApplicationWindow {
                     continue
                 }
 
-                const pluginId = applicationPlugin["id"]
                 const icon = applicationPlugin["icon"]
                 const name = applicationPlugin["name"]
                 const qmlComponent = applicationPlugin["qmlComponent"]
-                const isClosable = pluginId !== __private.fixedPluginId
 
-                tabView.append(icon, name, qmlComponent, isClosable)
-                openPluginIds.push(pluginId)
+                tabView.append(icon, name, qmlComponent)
                 ++loadedPluginCount
 
-                console.log("Loaded application plugin:", pluginId, "name:", name, "icon:", icon)
+                console.log("Loaded application plugin:", applicationPlugin["id"], "name:", name, "icon:", icon)
             }
 
             console.log("Loaded application plugins:", loadedPluginCount)
