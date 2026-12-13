@@ -105,6 +105,19 @@ bool QuickKit::TabViewModel::setText(int index, const QString &text)
                                            static_cast<int>(Qtx::ModelRole::Name));
 }
 
+bool QuickKit::TabViewModel::setClosable(int index, bool closable)
+{
+    const auto updated{Qtx::AbstractListModel::setData(this->index(index, 0), closable,
+                                                       static_cast<int>(ModelRole::IsClosable))};
+
+    if (!updated)
+    {
+        LOG_WARN("TabViewModel::setClosable: failed to update row {}.", index);
+    }
+
+    return updated;
+}
+
 QVariant QuickKit::TabViewModel::data(const QModelIndex &index, int role) const
 {
     if (!index.isValid() || index.model() != this || 0 != index.column()) return {};
@@ -134,6 +147,10 @@ QVariant QuickKit::TabViewModel::data(const QModelIndex &index, int role) const
     {
         return QVariant::fromValue(item->page);
     }
+    else if (static_cast<int>(ModelRole::IsClosable) == role)
+    {
+        return item->isClosable;
+    }
 
     return {};
 }
@@ -149,7 +166,8 @@ bool QuickKit::TabViewModel::setData(const QModelIndex &index, const QVariant &v
 
     if (static_cast<int>(ModelRole::IsSeparator) != role
         && static_cast<int>(ModelRole::Icon) != role
-        && static_cast<int>(ModelRole::Page) != role)
+        && static_cast<int>(ModelRole::Page) != role
+        && static_cast<int>(ModelRole::IsClosable) != role)
     {
         return Qtx::AbstractListModel::setData(index, value, role);
     }
@@ -171,6 +189,10 @@ bool QuickKit::TabViewModel::setData(const QModelIndex &index, const QVariant &v
     {
         item->icon = value.toString();
     }
+    else if (static_cast<int>(ModelRole::IsClosable) == role)
+    {
+        item->isClosable = value.toBool();
+    }
     else
     {
         item->page = qvariant_cast<QQmlComponent *>(value);
@@ -189,6 +211,7 @@ QHash<int, QByteArray> QuickKit::TabViewModel::roleNames() const
     roles[static_cast<int>(ModelRole::IsSeparator)] = "isSeparator";
     roles[static_cast<int>(ModelRole::Icon)] = "icon";
     roles[static_cast<int>(ModelRole::Page)] = "page";
+    roles[static_cast<int>(ModelRole::IsClosable)] = "isClosable";
 
     return roles;
 }
@@ -214,6 +237,7 @@ bool QuickKit::TabViewModel::applyDict(TabViewItem *item, const QVariantMap &dic
     item->isSeparator = dict.value(QStringLiteral("isSeparator")).toBool();
     item->icon = dict.value(QStringLiteral("icon")).toString();
     item->page = qvariant_cast<QQmlComponent *>(dict.value(QStringLiteral("page")));
+    item->isClosable = dict.value(QStringLiteral("isClosable")).toBool();
 
     return true;
 }

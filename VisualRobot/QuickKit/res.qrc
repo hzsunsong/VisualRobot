@@ -1,3 +1,9 @@
 <RCC>
-    <qresource prefix="/QuickKit"/>
+    <qresource prefix="/QuickKit">
+        <file>image/close.svg</file>
+        <file>image/file.svg</file>
+        <file>image/map.svg</file>
+        <file>image/monitor.svg</file>
+        <file>image/wrench.svg</file>
+    </qresource>
 </RCC>

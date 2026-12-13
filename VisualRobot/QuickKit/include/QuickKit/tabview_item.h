@@ -20,6 +20,7 @@ namespace QuickKit
     struct TabViewItem : public cxx::list_item
     {
         bool isSeparator{false};
+        bool isClosable{false};
         QString icon;
         QQmlComponent *page{nullptr};
 

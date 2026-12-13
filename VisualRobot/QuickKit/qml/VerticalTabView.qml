@@ -3,8 +3,9 @@
  * @brief Vertical navigation rail with a stacked page container.
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
-import QtQuick.Layouts
 import QuickKit 1.0
 import QuickTheme 1.0
 
@@ -21,15 +22,10 @@ Item {
     property int align: VerticalTabView.Alignment.Left
 
     /** @brief Index of the active page, or -1 when no page is selected. */
-    readonly property int currentIndex: listView.currentIndex
+    readonly property int currentIndex: stackPage.currentIndex
 
     /** @brief Total number of rail items, including separators. */
-    readonly property int count: tabModel.count
-
-    /** @brief Typed model that owns rail items and their page components. */
-    TabViewModel {
-        id: tabModel
-    }
+    readonly property int count: stackPage.count
 
     /**
      * @brief Adds a page tab to the end of the rail.
@@ -121,11 +117,14 @@ Item {
 
     Component.onCompleted: {
         __private.updateLayout()
-        __private.normalizeCurrentIndex()
     }
 
     onAlignChanged: {
         __private.updateLayout()
+    }
+
+    StackPage {
+        id: stackPage
     }
 
     Rectangle {
@@ -163,58 +162,51 @@ Item {
         clip: true
         interactive: false
 
-        model: tabModel
+        model: stackPage.model
 
         delegate: Item {
+            id: railItemDelegate
+
+            required property int index
+            required property bool isSeparator
+            required property string icon
+            required property string text
+
             implicitWidth: listView.implicitWidth
-            implicitHeight: model.isSeparator ? __private.separatorHeight : __private.tabBarHeight
+            implicitHeight: railItemDelegate.isSeparator ? __private.separatorHeight : __private.tabBarHeight
 
             Rectangle {
                 anchors {
-                    left: parent.left
-                    right: parent.right
+                    left: railItemDelegate.left
+                    right: railItemDelegate.right
                     leftMargin: __private.separatorMarginHorizontal
                     rightMargin: __private.separatorMarginHorizontal
-                    verticalCenter: parent.verticalCenter
+                    verticalCenter: railItemDelegate.verticalCenter
                 }
 
                 implicitHeight: __private.separatorWidth
-                visible: !!model.isSeparator
+                visible: !!railItemDelegate.isSeparator
                 color: __private.separatorColor
             }
 
             VerticalTabBar {
                 anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: parent.top
-                    bottom: parent.bottom
+                    left: railItemDelegate.left
+                    right: railItemDelegate.right
+                    top: railItemDelegate.top
+                    bottom: railItemDelegate.bottom
                     leftMargin: __private.railPaddingHorizontal
                     rightMargin: __private.railPaddingHorizontal
                 }
 
-                icon: model.icon
-                text: model.text
-                visible: !model.isSeparator
-                isCurrent: !model.isSeparator && (listView.currentIndex === index)
+                icon: railItemDelegate.icon
+                text: railItemDelegate.text
+                visible: !railItemDelegate.isSeparator
+                isCurrent: !railItemDelegate.isSeparator && (stackPage.currentIndex === railItemDelegate.index)
                 isIndicatorOnRight: root.align === VerticalTabView.Alignment.Right
                 indicatorOffset: __private.railPaddingHorizontal
 
-                onClicked: __private.setCurrentIndex(index)
-            }
-        }
-    }
-
-    StackLayout {
-        id: stackLayout
-
-        currentIndex: listView.currentIndex
-
-        Repeater {
-            model: tabModel
-
-            delegate: Loader {
-                sourceComponent: model.page
+                onClicked: __private.setCurrentIndex(railItemDelegate.index)
             }
         }
     }
@@ -269,22 +261,21 @@ Item {
          * @param[in] page Component rendered when the tab is active.
          */
         function append(icon : string, text : string, page : Component) : void {
-            __private.insertItem(tabModel.count, false, icon, text, page)
+            stackPage.append(icon, text, page, false)
         }
 
         /**
          * @brief Implements appending a separator to the end of the rail.
          */
         function appendSeparator() : void {
-            __private.insertItem(tabModel.count, true, "", "", null)
+            stackPage.appendSeparator()
         }
 
         /**
          * @brief Implements clearing all rail items and pages.
          */
         function clear() : void {
-            tabModel.clear()
-            listView.currentIndex = -1
+            stackPage.clear()
         }
 
         /**
@@ -293,13 +284,7 @@ Item {
          * @return The page component, or null when the item is missing or a separator.
          */
         function get(index : int) : Component {
-            if (index < 0 || index >= tabModel.count) return null
-
-            const object = tabModel.get(index)
-
-            if (null === object || undefined === object) return null
-
-            return object.page
+            return stackPage.get(index)
         }
 
         /**
@@ -310,7 +295,7 @@ Item {
          * @param[in] page Component rendered when the tab is active.
          */
         function insert(index : int, icon : string, text : string, page : Component) : void {
-            __private.insertItem(index, false, icon, text, page)
+            stackPage.insert(index, icon, text, page, false)
         }
 
         /**
@@ -318,7 +303,7 @@ Item {
          * @param[in] index Zero-based insertion index.
          */
         function insertSeparator(index : int) : void {
-            __private.insertItem(index, true, "", "", null)
+            stackPage.insertSeparator(index)
         }
 
         /**
@@ -328,17 +313,7 @@ Item {
          * @param[in] n Number of items to move.
          */
         function move(from : int, to : int, n : int) : void {
-            if (from < 0 || to < 0 || n <= 0) return
-
-            if (from + n > tabModel.count || to + n > tabModel.count) return
-
-            if (!tabModel.move(from, to, n)) {
-                console.warn("Failed to move tab items:", from, to, n)
-
-                return
-            }
-
-            __private.normalizeCurrentIndex()
+            stackPage.move(from, to, n)
         }
 
         /**
@@ -347,15 +322,7 @@ Item {
          * @param[in] n Number of items to remove.
          */
         function remove(index : int, n : int) : void {
-            if (index < 0 || n <= 0 || index + n > tabModel.count) return
-
-            if (!tabModel.remove(index, n)) {
-                console.warn("Failed to remove tab items:", index, n)
-
-                return
-            }
-
-            __private.normalizeCurrentIndex()
+            stackPage.remove(index, n)
         }
 
         /**
@@ -363,13 +330,7 @@ Item {
          * @param[in] index Zero-based rail index.
          */
         function setCurrentIndex(index : int) : void {
-            if (index < 0 || index >= tabModel.count) return
-
-            const item = tabModel.get(index)
-
-            if (null === item || undefined === item || item.isSeparator) return
-
-            listView.currentIndex = index
+            stackPage.setCurrentIndex(index)
         }
 
         /**
@@ -378,101 +339,7 @@ Item {
          * @param[in] text New display text.
          */
         function setText(index : int, text : string) : void {
-            if (index < 0 || index >= tabModel.count) return
-
-            if (!tabModel.setText(index, text)) {
-                console.warn("Failed to update tab item text:", index)
-
-                return
-            }
-        }
-
-        /**
-         * @brief Inserts one rail item and its page component into the shared model.
-         * @param[in] index Zero-based insertion index.
-         * @param[in] isSeparator Whether the item is a visual separator.
-         * @param[in] icon Resource path of the tab icon.
-         * @param[in] text Display text of the tab.
-         * @param[in] page Component rendered when the tab is active.
-         */
-        function insertItem(index : int, isSeparator : bool, icon : string, text : string, page : Component) : void {
-            if (index < 0 || index > tabModel.count) return
-
-            const isFirstPage = (0 === tabModel.count && !isSeparator)
-
-            const inserted = tabModel.insert(index, {
-                "isSeparator" : isSeparator,
-                "icon" : icon,
-                "text" : text,
-                "page" : page
-            })
-
-            if (!inserted) {
-                console.warn("Failed to insert tab item at index:", index)
-
-                return
-            }
-
-            if (isFirstPage) listView.currentIndex = 0
-
-            __private.normalizeCurrentIndex()
-        }
-
-        /**
-         * @brief Finds the first page item in the given index range.
-         * @param[in] from First index to inspect.
-         * @param[in] to Index immediately after the last index to inspect.
-         * @return The matching index, or -1 when the range has no page.
-         */
-        function findFirstPage(from : int, to : int) : int {
-            for (let i = from; i < to; ++i) {
-                const item = tabModel.get(i)
-
-                if (null !== item && undefined !== item && !item.isSeparator) return i
-            }
-
-            return -1
-        }
-
-        /**
-         * @brief Finds the last page item before the given index.
-         * @param[in] from First index to inspect, searching backwards.
-         * @return The matching index, or -1 when no page is found.
-         */
-        function findLastPage(from : int) : int {
-            for (let i = from; i >= 0; --i) {
-                const item = tabModel.get(i)
-
-                if (null !== item && undefined !== item && !item.isSeparator) return i
-            }
-
-            return -1
-        }
-
-        /**
-         * @brief Moves the current index to the nearest valid page item.
-         */
-        function normalizeCurrentIndex() : void {
-            if (0 === tabModel.count) {
-                listView.currentIndex = -1
-
-                return
-            }
-
-            const current = listView.currentIndex
-
-            if (current < 0 || current >= tabModel.count) {
-                listView.currentIndex = __private.findFirstPage(0, tabModel.count)
-
-                return
-            }
-
-            const item = tabModel.get(current)
-
-            if (null === item || undefined === item || !item.isSeparator) return
-
-            const forward = __private.findFirstPage(current + 1, tabModel.count)
-            listView.currentIndex = forward >= 0 ? forward : __private.findLastPage(current - 1)
+            stackPage.setText(index, text)
         }
 
         /**
@@ -483,10 +350,10 @@ Item {
             listView.anchors.right = undefined
             listView.anchors.top = undefined
             listView.anchors.bottom = undefined
-            stackLayout.anchors.left = undefined
-            stackLayout.anchors.right = undefined
-            stackLayout.anchors.top = undefined
-            stackLayout.anchors.bottom = undefined
+            stackPage.anchors.left = undefined
+            stackPage.anchors.right = undefined
+            stackPage.anchors.top = undefined
+            stackPage.anchors.bottom = undefined
             railPanel.anchors.left = undefined
             railPanel.anchors.right = undefined
             railPanel.anchors.top = undefined
@@ -496,22 +363,22 @@ Item {
             railPanel.anchors.bottom = root.bottom
             listView.anchors.top = root.top
             listView.anchors.bottom = root.bottom
-            stackLayout.anchors.top = root.top
-            stackLayout.anchors.bottom = root.bottom
+            stackPage.anchors.top = root.top
+            stackPage.anchors.bottom = root.bottom
 
             switch (root.align) {
                 case VerticalTabView.Alignment.Left: {
                     railPanel.anchors.left = root.left
                     listView.anchors.left = root.left
-                    stackLayout.anchors.left = railPanel.right
-                    stackLayout.anchors.right = root.right
+                    stackPage.anchors.left = railPanel.right
+                    stackPage.anchors.right = root.right
                 }
                     break
                 case VerticalTabView.Alignment.Right: {
                     railPanel.anchors.right = root.right
                     listView.anchors.right = root.right
-                    stackLayout.anchors.left = root.left
-                    stackLayout.anchors.right = railPanel.left
+                    stackPage.anchors.left = root.left
+                    stackPage.anchors.right = railPanel.left
                 }
                     break
                 default:

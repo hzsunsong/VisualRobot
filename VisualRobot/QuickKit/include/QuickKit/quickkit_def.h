@@ -17,7 +17,8 @@ namespace QuickKit
     {
         IsSeparator = static_cast<int>(Qtx::ModelRole::User) + 1,
         Icon,
-        Page
+        Page,
+        IsClosable
     };
 }
 

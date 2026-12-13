@@ -76,7 +76,8 @@ QList<QVariantMap> Application::Application::applicationPlugins() const
 
         CHECK_PTR_CONTINUE(qmlComponent)
 
-        plugins << QVariantMap{{"icon" , icon},
+        plugins << QVariantMap{{"id" , applicationPlugin->id()},
+                               {"icon" , icon},
                                {"name", name},
                                {"description", description},
                                {"qmlComponent", QVariant::fromValue(qmlComponent)}};

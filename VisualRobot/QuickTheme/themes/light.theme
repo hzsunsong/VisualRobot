@@ -4,6 +4,9 @@
     "primitive": {
       "color": {
         "transparent": "#00000000",
+        "overlay": {
+          "hover": "#140F172A"
+        },
         "neutral": {
           "0": "#FFFFFF",
           "10": "#F8FAFC",
@@ -18,6 +21,7 @@
           "700": "#0F172A",
           "800": "#0B1120",
           "900": "#020617",
+          "925": "#F1F5F9",
           "950": "#010409",
           "1000": "#000000"
         },
@@ -234,6 +238,9 @@
       }
     },
     "component": {
+      "horizontalTab.barBackground": "{primitive.color.neutral.25}",
+      "horizontalTab.closeHoverBackground": "{primitive.color.overlay.hover}",
+      "horizontalTab.normalText": "{primitive.color.neutral.400}",
       "verticalTab.railBackground": "{primitive.color.neutral.25}",
       "verticalTab.normalBackground": "{primitive.color.transparent}",
       "verticalTab.normalText": "{primitive.color.neutral.400}",

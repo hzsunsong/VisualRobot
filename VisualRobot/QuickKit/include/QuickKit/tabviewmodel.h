@@ -34,7 +34,7 @@ namespace QuickKit
 
         /**
          * @brief Appends an item built from a QML dictionary.
-         * @param[in] dict Dictionary supplying text, isSeparator, icon, and page.
+         * @param[in] dict Dictionary supplying text, isSeparator, icon, page, and isClosable.
          * @return True on insertion; false for invalid data or an active modification.
          */
         Q_INVOKABLE bool append(const QVariantMap &dict);
@@ -42,7 +42,7 @@ namespace QuickKit
         /**
          * @brief Inserts an item built from a QML dictionary at a row.
          * @param[in] index Zero-based insertion row.
-         * @param[in] dict Dictionary supplying text, isSeparator, icon, and page.
+         * @param[in] dict Dictionary supplying text, isSeparator, icon, page, and isClosable.
          * @return True on insertion; false for invalid data, an invalid row,
          *         or an active modification.
          */
@@ -51,7 +51,7 @@ namespace QuickKit
         /**
          * @brief Replaces the item at a row with values from a QML dictionary.
          * @param[in] index Zero-based row to replace.
-         * @param[in] dict Dictionary supplying text, isSeparator, icon, and page.
+         * @param[in] dict Dictionary supplying text, isSeparator, icon, page, and isClosable.
          * @return True on replacement; false for invalid data, an invalid row,
          *         or an active modification.
          * @note The replacement keeps the existing immutable ID.
@@ -66,6 +66,15 @@ namespace QuickKit
          * @note Other item fields and the immutable ID are preserved.
          */
         Q_INVOKABLE bool setText(int index, const QString &text);
+
+        /**
+         * @brief Updates whether an item can be closed by its view.
+         * @param[in] index Zero-based row to update.
+         * @param[in] closable Whether the close action is available.
+         * @return True when the flag was applied; false for an invalid row.
+         * @note Other item fields and the immutable ID are preserved.
+         */
+        Q_INVOKABLE bool setClosable(int index, bool closable);
 
     protected:
         /**

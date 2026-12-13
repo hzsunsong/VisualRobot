@@ -39,12 +39,14 @@ namespace QuickTheme
     void TokenSchema::addPrimitivePalette()
     {
         addPrimitiveColor(QStringLiteral("color.transparent"));
+        addPrimitiveColor(QStringLiteral("color.overlay.hover"));
 
         const auto neutrals{QStringList{QStringLiteral("0"), QStringLiteral("10"), QStringLiteral("25"),
                                         QStringLiteral("50"), QStringLiteral("100"), QStringLiteral("200"),
                                         QStringLiteral("300"), QStringLiteral("400"), QStringLiteral("500"),
                                         QStringLiteral("600"), QStringLiteral("700"), QStringLiteral("800"),
-                                        QStringLiteral("900"), QStringLiteral("950"), QStringLiteral("1000")}};
+                                        QStringLiteral("900"), QStringLiteral("925"), QStringLiteral("950"),
+                                        QStringLiteral("1000")}};
         for (const auto &tone : neutrals) {
             addPrimitiveColor(QStringLiteral("color.neutral.%1").arg(tone));
         }
