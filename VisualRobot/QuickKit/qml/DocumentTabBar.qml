@@ -1,6 +1,6 @@
 /**
- * @file HorizontalTabBar.qml
- * @brief Single horizontal work tab rendered inside a horizontal tab bar.
+ * @file DocumentTabBar.qml
+ * @brief Single document-style tab rendered inside a document tab bar.
  */
 
 pragma ComponentBehavior: Bound
@@ -32,10 +32,10 @@ Item {
     /** @brief Emitted when the user activates the close action. */
     signal closeClicked()
 
-    /** @brief Uniform natural width from the prototype's minimum tab width. */
+    /** @brief Natural width defined by the document tab prototype. */
     implicitWidth: __private.minimumWidth
 
-    /** @brief Natural height defined by the prototype's work tab bar. */
+    /** @brief Natural height defined by the document tab prototype. */
     implicitHeight: __private.barHeight
 
     /**
@@ -46,10 +46,18 @@ Item {
         __private.handleTap(position)
     }
 
+    /** @brief Shows a hand cursor over the whole tab and tracks close-button hover. */
+    HoverHandler {
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.Stylus
+        cursorShape: Qt.PointingHandCursor
+
+        onHoveredChanged: __private.updateCloseHover(hovered, point.position)
+        onPointChanged: __private.updateCloseHover(hovered, point.position)
+    }
+
     TapHandler {
         acceptedDevices: PointerDevice.Mouse | PointerDevice.Stylus | PointerDevice.TouchScreen
         acceptedButtons: Qt.LeftButton
-        cursorShape: Qt.PointingHandCursor
 
         onTapped: __private.handleTap(point.position)
     }
@@ -59,19 +67,19 @@ Item {
 
         anchors.fill: parent
         color: __private.backgroundColor
+    }
 
-        Rectangle {
-            id: rightSeparator
+    Rectangle {
+        id: rightSeparator
 
-            anchors {
-                right: parent.right
-                top: parent.top
-                bottom: parent.bottom
-            }
-
-            width: __private.separatorWidth
-            color: __private.separatorColor
+        anchors {
+            right: parent.right
+            top: parent.top
+            bottom: parent.bottom
         }
+
+        width: __private.separatorWidth
+        color: __private.separatorColor
     }
 
     ColumnLayout {
@@ -165,15 +173,6 @@ Item {
                 radius: __private.closeRadius
                 color: __private.closeBackgroundColor
 
-                HoverHandler {
-                    id: closeButtonHoverHandler
-
-                    acceptedDevices: PointerDevice.Mouse | PointerDevice.Stylus
-                    cursorShape: Qt.PointingHandCursor
-
-                    onHoveredChanged: __private.isCloseHovered = closeButtonHoverHandler.hovered
-                }
-
                 Image {
                     anchors {
                         fill: parent
@@ -200,13 +199,10 @@ Item {
         /** @brief Tracks hover from pointer devices for the optional close button. */
         property bool isCloseHovered: false
 
-        /** @brief Minimum width of a work tab in design units. */
+        /** @brief Minimum width of a document tab in design units. */
         readonly property real minimumWidth: QuickKitDef.dp(128)
 
-        /** @brief Maximum width of a work tab in design units. */
-        readonly property real maximumWidth: QuickKitDef.dp(215)
-
-        /** @brief Height of a work tab in design units. */
+        /** @brief Height of a document tab in design units. */
         readonly property real barHeight: QuickKitDef.dp(39)
 
         /** @brief Horizontal padding between content and tab edges in design units. */
@@ -269,6 +265,24 @@ Item {
         /** @brief Close icon color selected by the hover state. */
         readonly property color closeForegroundColor: __private.isCloseHovered ? QuickTheme.token("color.onSurface")
                                                                                : __private.textColor
+
+        /**
+         * @brief Updates whether the pointer is hovering over the optional close button.
+         * @param[in] isHovered Whether the pointer hovers over the whole tab.
+         * @param[in] position Pointer position in the tab item coordinate space.
+         */
+        function updateCloseHover(isHovered : bool, position : point) : void {
+            if (!isHovered || !root.isClosable || !closeButton.visible) {
+                isCloseHovered = false
+
+                return
+            }
+
+            const origin = closeButton.mapToItem(root, 0, 0)
+
+            isCloseHovered = position.x >= origin.x && position.x <= origin.x + closeButton.width
+                             && position.y >= origin.y && position.y <= origin.y + closeButton.height
+        }
 
         /**
          * @brief Implements tab activation and close-request routing.

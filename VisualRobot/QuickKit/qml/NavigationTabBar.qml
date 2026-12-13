@@ -1,6 +1,6 @@
 /**
- * @file VerticalTabBar.qml
- * @brief Single navigation item rendered inside VerticalTabView.
+ * @file NavigationTabBar.qml
+ * @brief Single navigation item rendered inside NavigationTabView.
  */
 
 pragma ComponentBehavior: Bound
@@ -8,6 +8,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
+import QuickKit 1.0
 import QuickTheme 1.0
 
 Item {
@@ -22,11 +23,11 @@ Item {
     /** @brief Whether this item represents the active page. */
     property bool isCurrent: false
 
-    /** @brief Places the selection indicator on the right edge of the rail. */
-    property bool isIndicatorOnRight: false
-
-    /** @brief Distance from the tab button to the outer rail border. */
-    property real indicatorOffset: 0
+    /**
+     * @brief Edge that owns the navigation tab bar.
+     * @note 0 is Left, 1 is Top, 2 is Right and 3 is Bottom before TabView is introduced.
+     */
+    property int tabPosition: 0
 
     /** @brief Emitted when the user activates the tab. */
     signal clicked()
@@ -42,15 +43,23 @@ Item {
     Rectangle {
         id: indicator
 
-        x: root.isIndicatorOnRight ? parent.width + root.indicatorOffset - implicitWidth : -root.indicatorOffset
-        y: __private.indicatorInset
+        x: __private.isLeftIndicator ? -root.x
+                                     : (__private.isRightIndicator ? root.parent.width - width - root.x
+                                                                   : (root.parent.width - width) / 2)
 
-        implicitWidth: __private.indicatorWidth
-        implicitHeight: Math.max(0, parent.height - 2 * __private.indicatorInset)
+        y: __private.isTopIndicator ? -root.y
+                                    : (__private.isBottomIndicator ? root.parent.height - height - root.y
+                                                                   : __private.indicatorInset)
+
+        width: __private.isHorizontalIndicator ? parent.width - 2 * __private.indicatorInset
+                                               : __private.indicatorWidth
+
+        height: __private.isHorizontalIndicator ? __private.indicatorWidth
+                                                : parent.height - 2 * __private.indicatorInset
 
         color: __private.indicatorColor
         opacity: root.isCurrent ? 1 : 0
-        radius: implicitWidth / 2
+        radius: __private.indicatorWidth / 2
     }
 
     ColumnLayout {
@@ -148,10 +157,10 @@ Item {
         /** @brief Preferred icon edge length in design units. */
         readonly property real iconSize: QuickKitDef.dp(21)
 
-        /** @brief Width of the selection indicator in design units. */
+        /** @brief Width or thickness of the selection indicator in design units. */
         readonly property real indicatorWidth: QuickKitDef.dp(2)
 
-        /** @brief Distance from the indicator to the nearest rail edge in design units. */
+        /** @brief Distance from the indicator to the outer tab edges in design units. */
         readonly property real indicatorInset: QuickKitDef.dp(14)
 
         /** @brief Scaled font size in pixels resolved from the theme. */
@@ -159,6 +168,24 @@ Item {
 
         /** @brief Font weight inherited from the prototype body text. */
         readonly property int fontWeight: QuickTheme.token("typography.bodyMedium.weight")
+
+        /** @brief Whether the tab bar is placed on the left or right edge. */
+        readonly property bool isVerticalBar: root.tabPosition === 0 || root.tabPosition === 2
+
+        /** @brief Whether the indicator is placed on the page-facing edge of a left bar. */
+        readonly property bool isLeftIndicator: root.tabPosition === 0
+
+        /** @brief Whether the indicator is placed on the page-facing edge of a right bar. */
+        readonly property bool isRightIndicator: root.tabPosition === 2
+
+        /** @brief Whether the indicator is placed on the page-facing edge of a top bar. */
+        readonly property bool isTopIndicator: root.tabPosition === 1
+
+        /** @brief Whether the indicator is placed on the page-facing edge of a bottom bar. */
+        readonly property bool isBottomIndicator: root.tabPosition === 3
+
+        /** @brief Whether the indicator is a horizontal line for a top or bottom bar. */
+        readonly property bool isHorizontalIndicator: root.tabPosition === 1 || root.tabPosition === 3
 
         /** @brief Text color for the normal state. */
         readonly property color normalTextColor: QuickTheme.token("verticalTab.normalText",

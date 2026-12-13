@@ -53,11 +53,12 @@ qt_add_qml_module(${PROJECT_NAME}
         res.qrc
     QML_FILES
         qml/QuickKitDef.qml
-        qml/HorizontalTabBar.qml
-        qml/HorizontalTabView.qml
         qml/StackPage.qml
-        qml/VerticalTabBar.qml
-        qml/VerticalTabView.qml
+        qml/TabView.qml
+        qml/DocumentTabBar.qml
+        qml/DocumentTabView.qml
+        qml/NavigationTabBar.qml
+        qml/NavigationTabView.qml
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES

@@ -1,12 +1,11 @@
 /**
- * @file HorizontalTabView.qml
- * @brief Horizontal work tab bar with a shared stacked page container.
+ * @file DocumentTabView.qml
+ * @brief Document-style tab view with a tab bar placed on any window edge.
  */
 
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QuickKit 1.0
 import QuickTheme 1.0
 
 Item {
@@ -17,6 +16,9 @@ Item {
 
     /** @brief Total number of tab rows in the model. */
     readonly property int count: stackPage.count
+
+    /** @brief Edge that owns the document tab bar. */
+    property int tabPosition: TabView.Position.Top
 
     /** @brief Whether pages added without an explicit close state expose a close action. */
     property bool defaultIsClosable: true
@@ -113,32 +115,36 @@ Item {
         __private.setText(index, text)
     }
 
+    onTabPositionChanged: {
+        __private.updateLayout()
+    }
+
+    Component.onCompleted: {
+        __private.updateLayout()
+    }
+
     Rectangle {
         id: tabBarBackground
 
-        anchors {
-            left: parent.left
-            right: parent.right
-            top: parent.top
-        }
-
-        implicitHeight: __private.barHeight
         color: __private.barBackgroundColor
+
+        implicitWidth: __private.barThickness
+        implicitHeight: __private.barThickness
 
         ListView {
             id: listView
 
             anchors.fill: parent
             clip: true
-            orientation: ListView.Horizontal
-            flickableDirection: Flickable.HorizontalFlick
+            orientation: __private.isHorizontal ? ListView.Horizontal : ListView.Vertical
+            flickableDirection: __private.isHorizontal ? Flickable.HorizontalFlick : Flickable.VerticalFlick
             boundsBehavior: Flickable.StopAtBounds
             interactive: true
 
             model: stackPage.model
             currentIndex: stackPage.currentIndex
 
-            delegate: HorizontalTabBar {
+            delegate: DocumentTabBar {
                 id: tabBarDelegate
 
                 required property int index
@@ -153,47 +159,58 @@ Item {
                 onCloseClicked: __private.closeTab(tabBarDelegate.index)
             }
         }
+    }
 
-        Rectangle {
-            id: tabBarBorder
+    Rectangle {
+        id: tabBarBorder
 
-            anchors {
-                left: parent.left
-                right: parent.right
-                bottom: parent.bottom
-            }
-
-            implicitHeight: __private.borderWidth
-            color: __private.barBorderColor
-        }
+        implicitWidth: __private.borderWidth
+        implicitHeight: __private.borderWidth
+        color: __private.barBorderColor
     }
 
     StackPage {
         id: stackPage
-
-        anchors {
-            left: parent.left
-            right: parent.right
-            top: tabBarBackground.bottom
-            bottom: parent.bottom
-        }
     }
 
     QtObject {
         id: __private
 
-        /** @brief Height of the horizontal tab bar in design units. */
-        readonly property real barHeight: QuickKitDef.dp(39)
+        /** @brief Thickness of a top or bottom document tab bar in design units. */
+        readonly property real horizontalBarThickness: QuickKitDef.dp(39)
 
-        /** @brief Thickness of the border below the tab bar in design units. */
+        /** @brief Thickness of a left or right document tab bar in design units. */
+        readonly property real verticalBarThickness: QuickKitDef.dp(128)
+
+        /** @brief Thickness of the document tab bar for the configured edge. */
+        readonly property real barThickness: __private.isHorizontal ? __private.horizontalBarThickness
+                                                                     : __private.verticalBarThickness
+
+        /** @brief Thickness of the border between the tab bar and page area. */
         readonly property real borderWidth: QuickKitDef.dp(1)
 
-        /** @brief Background color of the horizontal tab bar. */
+        /** @brief Background color of the document tab bar. */
         readonly property color barBackgroundColor: QuickTheme.token("horizontalTab.barBackground",
                                                                     QuickTheme.token("color.surfaceContainerLow"))
 
-        /** @brief Color of the border below the horizontal tab bar. */
+        /** @brief Color of the border between the tab bar and page area. */
         readonly property color barBorderColor: QuickTheme.token("color.outline")
+
+        /** @brief Whether the tab bar is placed on the top or bottom edge. */
+        readonly property bool isHorizontal: root.tabPosition === TabView.Position.Top
+                                             || root.tabPosition === TabView.Position.Bottom
+
+        /** @brief Whether the tab bar is placed on the left edge. */
+        readonly property bool isLeft: root.tabPosition === TabView.Position.Left
+
+        /** @brief Whether the tab bar is placed on the top edge. */
+        readonly property bool isTop: root.tabPosition === TabView.Position.Top
+
+        /** @brief Whether the tab bar is placed on the right edge. */
+        readonly property bool isRight: root.tabPosition === TabView.Position.Right
+
+        /** @brief Whether the tab bar is placed on the bottom edge. */
+        readonly property bool isBottom: root.tabPosition === TabView.Position.Bottom
 
         /**
          * @brief Implements appending a page tab.
@@ -248,13 +265,13 @@ Item {
          */
         function closeTab(index : int) : void {
             if (index < 0 || index >= stackPage.count) {
-                console.warn("Failed to close horizontal tab; invalid index:", index)
+                console.warn("Failed to close document tab; invalid index:", index)
 
                 return
             }
 
             if (root.homeTabIndex >= 0 && index === root.homeTabIndex) {
-                console.warn("Failed to close horizontal tab; home tab cannot be closed:", index)
+                console.warn("Failed to close document tab; home tab cannot be closed:", index)
 
                 return
             }
@@ -297,6 +314,86 @@ Item {
          */
         function setText(index : int, text : string) : void {
             stackPage.setText(index, text)
+        }
+
+        /**
+         * @brief Applies tab bar, border and page anchors for the configured edge.
+         */
+        function updateLayout() : void {
+            tabBarBackground.anchors.left = undefined
+            tabBarBackground.anchors.right = undefined
+            tabBarBackground.anchors.top = undefined
+            tabBarBackground.anchors.bottom = undefined
+
+            tabBarBorder.anchors.left = undefined
+            tabBarBorder.anchors.right = undefined
+            tabBarBorder.anchors.top = undefined
+            tabBarBorder.anchors.bottom = undefined
+
+            stackPage.anchors.left = undefined
+            stackPage.anchors.right = undefined
+            stackPage.anchors.top = undefined
+            stackPage.anchors.bottom = undefined
+
+            if (__private.isTop) {
+                tabBarBackground.anchors.left = root.left
+                tabBarBackground.anchors.right = root.right
+                tabBarBackground.anchors.top = root.top
+
+                tabBarBorder.anchors.left = tabBarBackground.left
+                tabBarBorder.anchors.right = tabBarBackground.right
+                tabBarBorder.anchors.top = tabBarBackground.bottom
+
+                stackPage.anchors.left = root.left
+                stackPage.anchors.right = root.right
+                stackPage.anchors.top = tabBarBorder.bottom
+                stackPage.anchors.bottom = root.bottom
+            }
+            else if (__private.isBottom) {
+                tabBarBackground.anchors.left = root.left
+                tabBarBackground.anchors.right = root.right
+                tabBarBackground.anchors.bottom = root.bottom
+
+                tabBarBorder.anchors.left = tabBarBackground.left
+                tabBarBorder.anchors.right = tabBarBackground.right
+                tabBarBorder.anchors.bottom = tabBarBackground.top
+
+                stackPage.anchors.left = root.left
+                stackPage.anchors.right = root.right
+                stackPage.anchors.top = root.top
+                stackPage.anchors.bottom = tabBarBorder.bottom
+            }
+            else if (__private.isLeft) {
+                tabBarBackground.anchors.left = root.left
+                tabBarBackground.anchors.top = root.top
+                tabBarBackground.anchors.bottom = root.bottom
+
+                tabBarBorder.anchors.top = tabBarBackground.top
+                tabBarBorder.anchors.bottom = tabBarBackground.bottom
+                tabBarBorder.anchors.right = tabBarBackground.right
+
+                stackPage.anchors.top = root.top
+                stackPage.anchors.bottom = root.bottom
+                stackPage.anchors.left = tabBarBorder.right
+                stackPage.anchors.right = root.right
+            }
+            else if (__private.isRight) {
+                tabBarBackground.anchors.right = root.right
+                tabBarBackground.anchors.top = root.top
+                tabBarBackground.anchors.bottom = root.bottom
+
+                tabBarBorder.anchors.top = tabBarBackground.top
+                tabBarBorder.anchors.bottom = tabBarBackground.bottom
+                tabBarBorder.anchors.left = tabBarBackground.left
+
+                stackPage.anchors.top = root.top
+                stackPage.anchors.bottom = root.bottom
+                stackPage.anchors.left = root.left
+                stackPage.anchors.right = tabBarBorder.left
+            }
+            else {
+                console.assert(false)
+            }
         }
     }
 }

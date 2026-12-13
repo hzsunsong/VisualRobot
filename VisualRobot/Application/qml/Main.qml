@@ -382,10 +382,12 @@ ApplicationWindow {
         __private.syncLanguageSelection()
     }
 
-    VerticalTabView {
+    TabView {
         id: tabView
 
         anchors.fill: parent
+        tabStyle: TabView.Style.Navigation
+        tabPosition: TabView.Position.Left
 
         Component.onCompleted: {
             __private.loadApplicationPlugins()
