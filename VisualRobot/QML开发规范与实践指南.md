@@ -563,7 +563,7 @@ readonly property color textColor: Theme.styleToken("control.text",
 - 不可达分支使用 `console.assert(false)` 显式暴露，不使用异常。
 - 输入校验优先使用早返回，例如 `if (null === object) return null`。
 - 严格比较时建议把常量放在左侧，例如 `null === value`、`"" === name`，保持同一文件内的比较风格一致。
-- 实现指针输入时优先使用非可视输入处理程序，例如 `TapHandler`、`HoverHandler`、`DragHandler`、`PinchHandler`、`PointHandler`、`WheelHandler`，按输入意图拆分处理器；键盘输入使用 `Keys` 附加属性或 `KeyNavigation`。与 `MouseArea` 等可视事件处理项相比，输入处理程序更利于视觉与行为分离，也更适合多指针设备；确需使用 `MouseArea` 时应在 Doxygen 注释中说明原因。
+- 实现指针输入时应优先使用非可视输入处理程序，例如 `TapHandler`、`HoverHandler`、`DragHandler`、`PinchHandler`、`PointHandler`、`WheelHandler`，按输入意图拆分处理器；键盘输入使用 `Keys` 附加属性或 `KeyNavigation`。与 `MouseArea` 等可视事件处理项相比，输入处理程序更利于视觉与行为分离，也更适合多指针设备。如非必要，禁止使用 `MouseArea` 等传统桌面型事件处理器；确需使用时，必须在 Doxygen 注释中说明原因。
 
 ### 10.1 日志策略
 
