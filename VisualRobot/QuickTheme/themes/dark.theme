@@ -238,17 +238,17 @@
       }
     },
     "component": {
+      "svg.fg": "{semantic.color.onSurfaceVariant}",
+      "svg.accent": "{semantic.color.primary}",
+      "svg.surface": "{semantic.color.surfaceContainer}",
+      "svg.muted": "{semantic.color.outline}",
       "horizontalTab.barBackground": "{primitive.color.neutral.925}",
       "horizontalTab.closeHoverBackground": "{primitive.color.overlay.hover}",
       "horizontalTab.normalText": "{primitive.color.neutral.100}",
       "verticalTab.railBackground": "{primitive.color.neutral.950}",
       "verticalTab.normalBackground": "{primitive.color.transparent}",
       "verticalTab.normalText": "{primitive.color.neutral.100}",
-      "verticalTab.hoveredBackground": "{primitive.color.neutral.900}",
-      "svg.fg": "{semantic.color.onSurfaceVariant}",
-      "svg.accent": "{semantic.color.primary}",
-      "svg.surface": "{semantic.color.surfaceContainer}",
-      "svg.muted": "{semantic.color.outline}"
+      "verticalTab.hoveredBackground": "{primitive.color.neutral.900}"
     }
   }
 }
