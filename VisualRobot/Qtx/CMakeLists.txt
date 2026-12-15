@@ -11,8 +11,8 @@ set(CMAKE_AUTORCC ON)
 
 set(cxx_DIR "${SHARE_LIB_DIR}/cmake")
 
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core Qml)
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Qml)
+find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core Qml Quick Svg)
+find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Qml Quick Svg)
 
 if(NOT TARGET cxx::cxx)
     find_package(cxx CONFIG REQUIRED)
@@ -24,6 +24,8 @@ add_library(${PROJECT_NAME} SHARED
   include/Qtx/object_p.h
   include/Qtx/abstractlistmodel.h src/Qtx/abstractlistmodel.cpp
   include/Qtx/abstractlistmodel_p.h src/Qtx/abstractlistmodel_p.cpp
+  include/Qtx/svgiconservice.h src/Qtx/svgiconservice.cpp
+  include/Qtx/svgiconprovider.h src/Qtx/svgiconprovider.cpp
 )
 
 add_library(${PROJECT_NAME}::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
@@ -39,6 +41,8 @@ target_link_libraries(${PROJECT_NAME}
   PRIVATE
     Qt${QT_VERSION_MAJOR}::Core
     Qt${QT_VERSION_MAJOR}::Qml
+    Qt${QT_VERSION_MAJOR}::Quick
+    Qt${QT_VERSION_MAJOR}::Svg
     cxx::cxx
 )
 

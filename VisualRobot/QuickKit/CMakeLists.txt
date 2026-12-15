@@ -47,12 +47,12 @@ qt_add_qml_module(${PROJECT_NAME}
         src/QuickKit/i18nset.cpp
         src/QuickKit/tabviewmodel.cpp
     DEPENDENCIES
-        QtQuick.Effects
         TARGET QuickTheme
     RESOURCES
         res.qrc
     QML_FILES
         qml/QuickKitDef.qml
+        qml/SvgIcon.qml
         qml/StackPage.qml
         qml/TabView.qml
         qml/DocumentTabBar.qml

@@ -35,7 +35,7 @@ if(NOT TARGET Ui::Ui)
 endif()
 
 qt_standard_project_setup(
-    REQUIRES 6.10
+    REQUIRES 6.12
     I18N_SOURCE_LANGUAGE en
     I18N_TRANSLATED_LANGUAGES en_US zh_CN zh_TW
 )
@@ -75,6 +75,7 @@ set_target_properties(${APP_NAME} PROPERTIES
 target_link_libraries(${APP_NAME}
     PRIVATE
         Qt6::Quick
+        Qtx::Qtx
         cxx::cxx
         Device::Device
         Ui::Ui

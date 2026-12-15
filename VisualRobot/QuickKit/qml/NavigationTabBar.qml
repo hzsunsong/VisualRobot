@@ -6,7 +6,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Layouts
 import QuickKit 1.0
 import QuickTheme 1.0
@@ -73,27 +72,16 @@ Item {
 
         spacing: __private.iconTextSpacing
 
-        Image {
+        SvgIcon {
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: __private.iconSize
             Layout.preferredHeight: __private.iconSize
             Layout.maximumWidth: __private.iconSize
             Layout.maximumHeight: __private.iconSize
             source: root.icon
-
-            sourceSize {
-                width: __private.iconSize
-                height: __private.iconSize
-            }
-
+            sourceSize: Qt.size(__private.iconSize, __private.iconSize)
             fillMode: Image.PreserveAspectFit
-
-            layer.enabled: true
-            layer.smooth: true
-            layer.effect: MultiEffect {
-                colorization: 1.0
-                colorizationColor: __private.iconColor
-            }
+            roles: ({ fg: __private.iconColor })
         }
 
         Text {
@@ -221,7 +209,7 @@ Item {
                                                           : (__private.isHovered ? hoveredTextColor
                                                                                  : normalTextColor)
 
-        /** @brief Icon color follows the text color because the prototype icons use currentColor. */
+        /** @brief Icon color follows the text color through the fg role override. */
         readonly property color iconColor: __private.textColor
     }
 }

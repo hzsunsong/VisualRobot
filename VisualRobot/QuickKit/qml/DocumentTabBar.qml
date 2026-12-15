@@ -7,7 +7,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Effects
 import QuickKit 1.0
 import QuickTheme 1.0
 
@@ -107,7 +106,7 @@ Item {
 
             spacing: __private.contentSpacing
 
-            Image {
+            SvgIcon {
                 visible: root.isClosable && root.icon.length > 0
                 source: root.icon
 
@@ -118,13 +117,7 @@ Item {
                 Layout.maximumHeight: __private.iconSize
 
                 fillMode: Image.PreserveAspectFit
-
-                layer.enabled: true
-                layer.smooth: true
-                layer.effect: MultiEffect {
-                    colorization: 1.0
-                    colorizationColor: __private.textColor
-                }
+                roles: ({ fg: __private.textColor })
             }
 
             Rectangle {
@@ -173,7 +166,7 @@ Item {
                 radius: __private.closeRadius
                 color: __private.closeBackgroundColor
 
-                Image {
+                SvgIcon {
                     anchors {
                         fill: parent
                         margins: __private.closeIconMargin
@@ -181,13 +174,7 @@ Item {
 
                     source: "qrc:/QuickKit/image/close.svg"
                     fillMode: Image.PreserveAspectFit
-
-                    layer.enabled: true
-                    layer.smooth: true
-                    layer.effect: MultiEffect {
-                        colorization: 1.0
-                        colorizationColor: __private.closeForegroundColor
-                    }
+                    roles: ({ fg: __private.closeForegroundColor })
                 }
             }
         }

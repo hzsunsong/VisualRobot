@@ -244,7 +244,11 @@
       "verticalTab.railBackground": "{primitive.color.neutral.25}",
       "verticalTab.normalBackground": "{primitive.color.transparent}",
       "verticalTab.normalText": "{primitive.color.neutral.400}",
-      "verticalTab.hoveredBackground": "{primitive.color.neutral.50}"
+      "verticalTab.hoveredBackground": "{primitive.color.neutral.50}",
+      "svg.fg": "{semantic.color.onSurfaceVariant}",
+      "svg.accent": "{semantic.color.primary}",
+      "svg.surface": "{semantic.color.surfaceContainer}",
+      "svg.muted": "{semantic.color.outline}"
     }
   }
 }

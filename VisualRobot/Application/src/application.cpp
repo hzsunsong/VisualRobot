@@ -11,6 +11,7 @@
 #include "Device/device_def.h"
 #include "Device/devicepluginset.h"
 #include "Ui/uiset.h"
+#include "Qtx/svgiconprovider.h"
 #include "ui/iapplicationplugin.h"
 #include "application.h"
 
@@ -88,6 +89,10 @@ QList<QVariantMap> Application::Application::applicationPlugins() const
 
 void Application::Application::initial()
 {
+    CHECK_PTR_RETURN(m_qmlEngine)
+
+    Qtx::installSvgIconProvider(*m_qmlEngine);
+
     initialContextProperties();
     loadPlugin();
 }
