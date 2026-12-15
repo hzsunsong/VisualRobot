@@ -237,10 +237,14 @@ ApplicationWindow {
                 exclusive: true
             }
 
-            MenuItem {
-                id: simplifiedChineseMenuItem
+            /** @brief Shared presentation and behavior for every language menu item. */
+            component LanguageMenuItem: MenuItem {
+                id: languageMenuItemDelegate
 
-                text: "简体中文"
+                required property string localeName
+                required property string nativeName
+
+                text: nativeName
                 checkable: true
                 ActionGroup.group: languageActionGroup
 
@@ -252,115 +256,121 @@ ApplicationWindow {
                 }
 
                 palette {
-                    windowText: simplifiedChineseMenuItem.checked ? __private.menuItemSelectedForeground
-                                                                  : __private.menuItemForeground
-                    text: simplifiedChineseMenuItem.checked ? __private.menuItemSelectedForeground
-                                                            : __private.menuItemForeground
+                    windowText: languageMenuItemDelegate.checked ? __private.menuItemSelectedForeground
+                                                                : __private.menuItemForeground
+                    text: languageMenuItemDelegate.checked ? __private.menuItemSelectedForeground
+                                                          : __private.menuItemForeground
                 }
 
                 background: Rectangle {
-                    color: simplifiedChineseMenuItem.checked ? __private.menuItemSelectedBackground
-                                                             : (simplifiedChineseMenuItem.hovered ? __private.menuItemHoveredBackground
-                                                                                                  : __private.menuItemBackground)
+                    color: languageMenuItemDelegate.checked ? __private.menuItemSelectedBackground
+                                                           : (languageMenuItemDelegate.hovered ? __private.menuItemHoveredBackground
+                                                                                               : __private.menuItemBackground)
                 }
 
                 indicator: Rectangle {
-                    x: simplifiedChineseMenuItem.leftPadding
-                    y: simplifiedChineseMenuItem.topPadding + (simplifiedChineseMenuItem.availableHeight - height) / 2
+                    x: languageMenuItemDelegate.leftPadding
+                    y: languageMenuItemDelegate.topPadding + (languageMenuItemDelegate.availableHeight - height) / 2
 
                     width: QuickKitDef.dp(8)
                     height: QuickKitDef.dp(8)
                     implicitWidth: width
                     implicitHeight: height
                     color: __private.menuItemIndicator
-                    visible: simplifiedChineseMenuItem.checked
+                    visible: languageMenuItemDelegate.checked
                 }
 
-                onTriggered: __private.selectLocale(__private.simplifiedChineseLocaleName)
+                onTriggered: __private.selectLocale(localeName)
             }
 
-            MenuItem {
-                id: traditionalChineseMenuItem
-
-                text: "繁體中文"
-                checkable: true
-                ActionGroup.group: languageActionGroup
-
-                leftPadding: QuickKitDef.dp(12)
-                rightPadding: QuickKitDef.dp(12)
-
-                font {
-                    pixelSize: __private.menuFontPixelSize
-                }
-
-                palette {
-                    windowText: traditionalChineseMenuItem.checked ? __private.menuItemSelectedForeground
-                                                                   : __private.menuItemForeground
-                    text: traditionalChineseMenuItem.checked ? __private.menuItemSelectedForeground
-                                                             : __private.menuItemForeground
-                }
-
-                background: Rectangle {
-                    color: traditionalChineseMenuItem.checked ? __private.menuItemSelectedBackground
-                                                             : (traditionalChineseMenuItem.hovered ? __private.menuItemHoveredBackground
-                                                                                                  : __private.menuItemBackground)
-                }
-
-                indicator: Rectangle {
-                    x: traditionalChineseMenuItem.leftPadding
-                    y: traditionalChineseMenuItem.topPadding + (traditionalChineseMenuItem.availableHeight - height) / 2
-
-                    width: QuickKitDef.dp(8)
-                    height: QuickKitDef.dp(8)
-                    implicitWidth: width
-                    implicitHeight: height
-                    color: __private.menuItemIndicator
-                    visible: traditionalChineseMenuItem.checked
-                }
-
-                onTriggered: __private.selectLocale(__private.traditionalChineseLocaleName)
+            LanguageMenuItem {
+                localeName: __private.simplifiedChineseLocaleName
+                nativeName: "简体中文"
             }
 
-            MenuItem {
-                id: englishMenuItem
+            LanguageMenuItem {
+                localeName: __private.traditionalChineseLocaleName
+                nativeName: "繁體中文"
+            }
 
-                text: "English"
-                checkable: true
-                ActionGroup.group: languageActionGroup
+            LanguageMenuItem {
+                localeName: __private.englishLocaleName
+                nativeName: "English"
+            }
 
-                leftPadding: QuickKitDef.dp(12)
-                rightPadding: QuickKitDef.dp(12)
+            LanguageMenuItem {
+                localeName: __private.frenchLocaleName
+                nativeName: "Français"
+            }
 
-                font {
-                    pixelSize: __private.menuFontPixelSize
-                }
+            LanguageMenuItem {
+                localeName: __private.germanLocaleName
+                nativeName: "Deutsch"
+            }
 
-                palette {
-                    windowText: englishMenuItem.checked ? __private.menuItemSelectedForeground
-                                                        : __private.menuItemForeground
-                    text: englishMenuItem.checked ? __private.menuItemSelectedForeground
-                                                  : __private.menuItemForeground
-                }
+            LanguageMenuItem {
+                localeName: __private.spanishLocaleName
+                nativeName: "Español"
+            }
 
-                background: Rectangle {
-                    color: englishMenuItem.checked ? __private.menuItemSelectedBackground
-                                                   : (englishMenuItem.hovered ? __private.menuItemHoveredBackground
-                                                                              : __private.menuItemBackground)
-                }
+            LanguageMenuItem {
+                localeName: __private.portugueseLocaleName
+                nativeName: "Português"
+            }
 
-                indicator: Rectangle {
-                    x: englishMenuItem.leftPadding
-                    y: englishMenuItem.topPadding + (englishMenuItem.availableHeight - height) / 2
+            LanguageMenuItem {
+                localeName: __private.polishLocaleName
+                nativeName: "Polski"
+            }
 
-                    width: QuickKitDef.dp(8)
-                    height: QuickKitDef.dp(8)
-                    implicitWidth: width
-                    implicitHeight: height
-                    color: __private.menuItemIndicator
-                    visible: englishMenuItem.checked
-                }
+            LanguageMenuItem {
+                localeName: __private.russianLocaleName
+                nativeName: "Русский"
+            }
 
-                onTriggered: __private.selectLocale(__private.englishLocaleName)
+            LanguageMenuItem {
+                localeName: __private.thaiLocaleName
+                nativeName: "ภาษาไทย"
+            }
+
+            LanguageMenuItem {
+                localeName: __private.malayLocaleName
+                nativeName: "Bahasa Melayu"
+            }
+
+            LanguageMenuItem {
+                localeName: __private.indonesianLocaleName
+                nativeName: "Bahasa Indonesia"
+            }
+
+            LanguageMenuItem {
+                localeName: __private.vietnameseLocaleName
+                nativeName: "Tiếng Việt"
+            }
+
+            LanguageMenuItem {
+                localeName: __private.japaneseLocaleName
+                nativeName: "日本語"
+            }
+
+            LanguageMenuItem {
+                localeName: __private.koreanLocaleName
+                nativeName: "한국어"
+            }
+
+            LanguageMenuItem {
+                localeName: __private.khmerLocaleName
+                nativeName: "ខ្មែរ"
+            }
+
+            LanguageMenuItem {
+                localeName: __private.arabicLocaleName
+                nativeName: "العربية"
+            }
+
+            LanguageMenuItem {
+                localeName: __private.slovakLocaleName
+                nativeName: "Slovenčyna"
             }
         }
     }
@@ -439,11 +449,71 @@ ApplicationWindow {
         /** @brief Locale code of English. */
         readonly property string englishLocaleName: "en_US"
 
+        /** @brief Locale code of French. */
+        readonly property string frenchLocaleName: "fr_FR"
+
+        /** @brief Locale code of German. */
+        readonly property string germanLocaleName: "de_DE"
+
+        /** @brief Locale code of Spanish. */
+        readonly property string spanishLocaleName: "es_ES"
+
+        /** @brief Locale code of Portuguese. */
+        readonly property string portugueseLocaleName: "pt_PT"
+
+        /** @brief Locale code of Polish. */
+        readonly property string polishLocaleName: "pl_PL"
+
+        /** @brief Locale code of Russian. */
+        readonly property string russianLocaleName: "ru_RU"
+
+        /** @brief Locale code of Thai. */
+        readonly property string thaiLocaleName: "th_TH"
+
+        /** @brief Locale code of Malay. */
+        readonly property string malayLocaleName: "ms_MY"
+
+        /** @brief Locale code of Indonesian. */
+        readonly property string indonesianLocaleName: "id_ID"
+
+        /** @brief Locale code of Vietnamese. */
+        readonly property string vietnameseLocaleName: "vi_VN"
+
+        /** @brief Locale code of Japanese. */
+        readonly property string japaneseLocaleName: "ja_JP"
+
+        /** @brief Locale code of Korean. */
+        readonly property string koreanLocaleName: "ko_KR"
+
+        /** @brief Locale code of Khmer. */
+        readonly property string khmerLocaleName: "km_KH"
+
+        /** @brief Locale code of Arabic. */
+        readonly property string arabicLocaleName: "ar_SA"
+
+        /** @brief Locale code of Slovak. */
+        readonly property string slovakLocaleName: "sk_SK"
+
         /** @brief Locale codes supported by this application. */
         readonly property var supportedLocales: [
             __private.englishLocaleName,
             __private.simplifiedChineseLocaleName,
-            __private.traditionalChineseLocaleName
+            __private.traditionalChineseLocaleName,
+            __private.frenchLocaleName,
+            __private.germanLocaleName,
+            __private.spanishLocaleName,
+            __private.portugueseLocaleName,
+            __private.polishLocaleName,
+            __private.russianLocaleName,
+            __private.thaiLocaleName,
+            __private.malayLocaleName,
+            __private.indonesianLocaleName,
+            __private.vietnameseLocaleName,
+            __private.japaneseLocaleName,
+            __private.koreanLocaleName,
+            __private.khmerLocaleName,
+            __private.arabicLocaleName,
+            __private.slovakLocaleName
         ]
 
         /** @brief Resource path template of the embedded translation catalogs. */
@@ -535,9 +605,12 @@ ApplicationWindow {
 
         /** @brief Keeps the checkable language menu items aligned with the active locale. */
         function syncLanguageSelection() : void {
-            simplifiedChineseMenuItem.checked = __private.activeLocaleName === __private.simplifiedChineseLocaleName
-            traditionalChineseMenuItem.checked = __private.activeLocaleName === __private.traditionalChineseLocaleName
-            englishMenuItem.checked = __private.activeLocaleName === __private.englishLocaleName
+            for (let i = 0; i < languageMenu.count; ++i) {
+                const menuItem = languageMenu.itemAt(i)
+
+                if (menuItem && menuItem.localeName !== undefined)
+                    menuItem.checked = __private.activeLocaleName === menuItem.localeName
+            }
         }
 
         /** @brief Refreshes navigation labels produced by C++ plugin descriptors. */

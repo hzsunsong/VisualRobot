@@ -37,7 +37,25 @@ endif()
 qt_standard_project_setup(
     REQUIRES 6.12
     I18N_SOURCE_LANGUAGE en
-    I18N_TRANSLATED_LANGUAGES en_US zh_CN zh_TW
+    I18N_TRANSLATED_LANGUAGES
+        en_US
+        zh_CN
+        zh_TW
+        fr_FR
+        de_DE
+        es_ES
+        pt_PT
+        pl_PL
+        ru_RU
+        th_TH
+        ms_MY
+        id_ID
+        vi_VN
+        ja_JP
+        ko_KR
+        km_KH
+        ar_SA
+        sk_SK
 )
 
 # Content of downloaded design from Figma to Qt or similar
