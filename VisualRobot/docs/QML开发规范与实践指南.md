@@ -297,27 +297,48 @@ function get(index : int) : Component {
 
 ## 5. 注释规范
 
-- 注释必须使用英文，并严格遵守 Doxygen 语法。
-- QML 文件使用 `/** ... */`，不使用 `//` 或普通 `/* ... */` 作为说明性注释。
-- 文件头必须包含 `@file` 与 `@brief`。
-- 类型、自定义属性声明（`property`、`required property`、`readonly property`、`property alias`）、信号、函数、枚举应包含 `/** @brief ... */`。
-- 函数与信号参数使用 `@param[in]`，返回值使用 `@return`。
-- 特殊约束使用 `@note`。
+注释服务于后续维护者，目标是说明业务意图、约束和设计取舍，而不是翻译代码。
+
+### 5.1 通用原则
+
+- 注释必须全部使用英文，并严格遵循 Doxygen 语法。
+- 注释解释意图、约束和业务逻辑；禁止机械翻译变量名、函数名或表达式，禁止添加无效注释。
+- 声明处说明职责、参数方向、返回值含义和调用方必须知道的约束；控制流程、状态同步、生命周期与性能取舍等“为什么这样实现”的内容写入 `@details` 或 `@note`。
+- 对外部传入且生命周期不由本组件管理的对象（例如 C++ 上下文对象、model、`Component`），应在 `@note` 中说明所有权边界，避免调用方误判释放责任。
 - 主题 token 表等数据型属性可按组添加 `@brief`，避免逐条添加无意义注释。
-- 注释描述代码意图、约束和设计取舍，不逐字翻译标识符名称。
-- 注释应解释业务含义、状态归属、同步规则、生命周期或性能约束，帮助后续维护者理解“为什么这样实现”。
-- 禁止机械翻译变量名、函数名或表达式；禁止描述语法显然可见但无助于理解业务流程的无效注释。
+
+### 5.2 文件头与声明注释
+
+- QML 文件必须以英文 Doxygen 文件头开始，包含 `@file` 与 `@brief`；`@file` 只写文件名，`@brief` 用一句英文说明文件职责。
+- 类型、自定义属性声明（`property`、`required property`、`readonly property`、`property alias`）、信号、函数、枚举应包含 `/** @brief ... */`。
+- 文件与声明的说明性注释统一使用 `/** ... */`，不使用 `//` 或普通 `/* ... */` 替代。
+- 常用标签：`@file`（文件名）、`@brief`（一句话职责）、`@details`（设计背景或行为细节）、`@param[in]`（参数方向与语义）、`@return`（返回值含义）、`@note`（调用方必须知道的约束）、`@pre`（前置条件）。
+- 函数与信号参数使用 `@param[in]`，返回值使用 `@return`。
+
+### 5.3 函数体内部注释
+
+- 函数体和信号处理器内部的临时说明使用普通 `//`，不写 Doxygen 块；Doxygen 块只用于声明处。
+- 函数体内注释只解释非显而易见的实现约束，不逐行翻译 JavaScript 语句。
 
 示例：
 
 ```qml
-/**
- * @brief Resolves the active page component.
- * @param[in] index Zero-based page index.
- * @return The page component, or null when the index has no page.
- */
-function get(index : int) : Component {
-    ...
+QtObject {
+    id: __private
+
+    /**
+     * @brief Resolves the active page component.
+     * @details Falls back to null when the model has no page at the index.
+     * @param[in] index Zero-based page index.
+     * @return The page component, or null when the index has no page.
+     * @note The caller owns the returned component.
+     */
+    function get(index : int) : Component {
+        if (null === root.pageModel) return null
+
+        // Ignore indexes outside the loaded page range.
+        return root.pageModel.get(index).page
+    }
 }
 ```
 
@@ -571,11 +592,45 @@ readonly property color textColor: Theme.styleToken("control.text",
 
 规则：
 
+- 统一使用 `console.log`、`console.info`、`console.warn`、`console.error`，按影响程度选择级别；不得在 QML 中直接调用 C++ 的 `LOG_*` 接口。
 - 在公开 API 的关键入口、状态迁移结果和跨模块协作处输出适当日志；日常计算、属性绑定和重复触发的高频路径不得输出噪音日志。
 - 异常路径必须记录日志，包括无效输入、集合操作失败、跨模块调用失败、外部资源不可用以及不可达分支；根据影响程度选择 `console.warn` 或 `console.error`。
 - 不可达分支使用 `console.assert(false)` 显式暴露。
-- 日志文案使用英文，内容关注业务动作、关键参数和失败原因，不记录敏感数据。
+- 日志文案使用英文，包含稳定标识（插件 id、注册键、索引）、结果和失败原因；不输出完整对象、大 model、大数组或敏感数据。日志属于开发者信息，不调用 `qsTr()`；用户可见文本按第 11 节处理。
+- 使用 `%1`、`%2` 等占位符配合字符串的 `arg()` 传参，禁止用 `+` 拼接构造日志正文。多个占位符应在一次 `arg()` 调用中传入，避免链式调用时参数中的 `%1` 被提前替换。
+- 日志文案不重复添加时间、级别、函数名和行号，由 `console` 统一添加。
+- 审计事件不得用 `console` 日志替代；项目提供 C++ 上下文审计接口时，通过该接口按审计事件记录必要字段，QML 侧只负责调用。
+- 高频路径（属性绑定、`onXChanged`、逐帧回调、delegate）中的日志需要限流或降级，避免影响性能。
 - 可复用控件不得输出无意义的调试日志；只有会改变模型、切换状态或影响调用流程的操作才输出日志。
+
+示例：
+
+```qml
+QtObject {
+    id: __private
+
+    /**
+     * @brief Loads the page at the given index.
+     * @param[in] index Zero-based page index.
+     * @return True when the page was loaded.
+     * @note The page model is owned by the host.
+     */
+    function loadPage(index : int) : bool {
+        if (null === root.pageModel) {
+            console.error("load the page failed. reason:%1".arg("null page model"))
+            return false
+        }
+
+        if (index < 0 || index >= root.pageModel.count) {
+            console.warn("load the page failed. index:%1 count:%2".arg(index, root.pageModel.count))
+            return false
+        }
+
+        console.info("load the page. index:%1".arg(index))
+        return true
+    }
+}
+```
 
 ## 11. 国际化
 
@@ -594,7 +649,6 @@ readonly property color textColor: Theme.styleToken("control.text",
 - 对象属性每行一个绑定，层级之间保持一个缩进层级。
 - 长表达式换行时保持参数或操作符对齐，不压缩到单行。
 - 同一文件内的换行与对齐风格保持一致。
-- 组件库中不输出无意义的调试日志；确需断言时使用 `console.assert`。
 
 ### 12.2 对象内部排列
 
@@ -642,8 +696,9 @@ readonly property color textColor: Theme.styleToken("control.text",
 - [ ] 设计尺寸通过 `dp()` 换算，统一缩放字体使用 `font.pixelSize` 与 `sp()`，未同时设置 `font.pointSize`，未重复 DPI 缩放。
 - [ ] 颜色、字体通过统一主题解析接口获取；设计尺寸通过 `dp()` / `sp()` 换算，固有尺寸和布局偏好除外。
 - [ ] 所有 `.theme` 文件的 token 字段路径与类型完全一致，仅字段值不同；`component` 字段一一对应且未发生 token 污染。
-- [ ] 注释为英文 Doxygen 格式，文件头包含 `@file` 与 `@brief`，并解释业务含义、设计意图或约束条件。
-- [ ] 业务流程包含适当日志，异常路径已用 `console.warn` / `console.error` 记录。
+- [ ] 注释为英文 Doxygen 格式，文件头包含 `@file` 与 `@brief`，声明处注释完整，无机械翻译或无效注释。
+- [ ] 业务流程包含适当日志，异常路径已用 `console.warn` / `console.error` 记录；日志使用 `%1` 占位符与 `arg()` 传参，未输出敏感数据或高频噪音。
+- [ ] 高频路径日志已限流或降级，审计事件未用 `console` 日志替代。
 - [ ] 集合操作通过统一函数维护，未暴露内部 model。
 - [ ] 用户可见文本使用 `qsTr()`，且 `qsTr()` 中只填写英文源字符串，内部标识未被翻译。
 - [ ] 未使用异常，无效输入有安全返回。
@@ -660,6 +715,7 @@ readonly property color textColor: Theme.styleToken("control.text",
 - Qt 官方博客《Qt Quick 布局介绍》：`https://www.qt.io/cn/blog/2013/05/18/introducing-qt-quick-layouts?hs_amp=true`
 - Qt 官方博客《Introducing Qt Quick Layouts》：`https://www.qt.io/blog/2013/05/16/introducing-qt-quick-layouts`
 - Qt 官方 QML `font` 值类型：`https://doc.qt.ac.cn/qt/qml-font.html`
+- QML `string` 值类型与 `arg()` 占位符：`https://doc.qt.io/qt-6/qml-string.html`
 - Qt Scalability：`https://doc.qt.io/qt-6.8/zh/scalability.html`
 - Qt High DPI：`https://doc.qt.io/qt-6.8/zh/highdpi.html`
 - MDN JavaScript 作用域与变量声明：`https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Grammar_and_types`
