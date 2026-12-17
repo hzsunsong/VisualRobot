@@ -14,15 +14,25 @@
         <translation>Design</translation>
     </message>
     <message>
-        <location filename="../Application/qml/Main.qml" line="113"/>
-        <source>Dark</source>
-        <translation>Dunkel</translation>
-    </message>
-    <message>
-        <location filename="../Application/qml/Main.qml" line="155"/>
-        <source>Light</source>
-        <translation>Hell</translation>
-    </message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Dark Modern</source>
+    <translation>Dunkel modern</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Dark+</source>
+    <translation>Dunkel+</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Light Modern</source>
+    <translation>Hell modern</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Light+</source>
+    <translation>Hell+</translation>
+</message>
     <message>
         <location filename="../Application/qml/Main.qml" line="198"/>
         <source>Language</source>

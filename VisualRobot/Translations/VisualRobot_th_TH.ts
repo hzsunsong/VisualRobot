@@ -14,15 +14,25 @@
         <translation>ธีม</translation>
     </message>
     <message>
-        <location filename="../Application/qml/Main.qml" line="113"/>
-        <source>Dark</source>
-        <translation>มืด</translation>
-    </message>
-    <message>
-        <location filename="../Application/qml/Main.qml" line="155"/>
-        <source>Light</source>
-        <translation>สว่าง</translation>
-    </message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Dark Modern</source>
+    <translation>มืดสมัยใหม่</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Dark+</source>
+    <translation>มืด+</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Light Modern</source>
+    <translation>สว่างสมัยใหม่</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Light+</source>
+    <translation>สว่าง+</translation>
+</message>
     <message>
         <location filename="../Application/qml/Main.qml" line="198"/>
         <source>Language</source>

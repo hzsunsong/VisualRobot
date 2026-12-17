@@ -14,15 +14,25 @@
         <translation>Тема</translation>
     </message>
     <message>
-        <location filename="../Application/qml/Main.qml" line="113"/>
-        <source>Dark</source>
-        <translation>Тёмная</translation>
-    </message>
-    <message>
-        <location filename="../Application/qml/Main.qml" line="155"/>
-        <source>Light</source>
-        <translation>Светлая</translation>
-    </message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Dark Modern</source>
+    <translation>Современная тёмная</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Dark+</source>
+    <translation>Тёмная+</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Light Modern</source>
+    <translation>Современная светлая</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Light+</source>
+    <translation>Светлая+</translation>
+</message>
     <message>
         <location filename="../Application/qml/Main.qml" line="198"/>
         <source>Language</source>

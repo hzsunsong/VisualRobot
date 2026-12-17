@@ -14,15 +14,25 @@
         <translation>테마</translation>
     </message>
     <message>
-        <location filename="../Application/qml/Main.qml" line="113"/>
-        <source>Dark</source>
-        <translation>다크</translation>
-    </message>
-    <message>
-        <location filename="../Application/qml/Main.qml" line="155"/>
-        <source>Light</source>
-        <translation>라이트</translation>
-    </message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Dark Modern</source>
+    <translation>모던 다크</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Dark+</source>
+    <translation>다크+</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Light Modern</source>
+    <translation>모던 라이트</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Light+</source>
+    <translation>라이트+</translation>
+</message>
     <message>
         <location filename="../Application/qml/Main.qml" line="198"/>
         <source>Language</source>

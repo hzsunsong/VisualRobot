@@ -14,15 +14,25 @@
         <translation>主题</translation>
     </message>
     <message>
-        <location line="+47"/>
-        <source>Dark</source>
-        <translation>深色</translation>
-    </message>
-    <message>
-        <location line="+42"/>
-        <source>Light</source>
-        <translation>浅色</translation>
-    </message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Dark Modern</source>
+    <translation>现代深色</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Dark+</source>
+    <translation>深色+</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Light Modern</source>
+    <translation>现代浅色</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Light+</source>
+    <translation>浅色+</translation>
+</message>
     <message>
         <location line="+43"/>
         <source>Language</source>

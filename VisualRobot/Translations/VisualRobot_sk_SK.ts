@@ -14,15 +14,25 @@
         <translation>Téma</translation>
     </message>
     <message>
-        <location filename="../Application/qml/Main.qml" line="113"/>
-        <source>Dark</source>
-        <translation>Tmavá</translation>
-    </message>
-    <message>
-        <location filename="../Application/qml/Main.qml" line="155"/>
-        <source>Light</source>
-        <translation>Svetlá</translation>
-    </message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Dark Modern</source>
+    <translation>Tmavý moderný</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Dark+</source>
+    <translation>Tmavý+</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Light Modern</source>
+    <translation>Svetlý moderný</translation>
+</message>
+<message>
+    <location filename="../Application/qml/Main.qml"/>
+    <source>Light+</source>
+    <translation>Svetlý+</translation>
+</message>
     <message>
         <location filename="../Application/qml/Main.qml" line="198"/>
         <source>Language</source>

@@ -111,19 +111,21 @@ namespace QuickTheme
 
     void ThemeSet::toggleDarkLight()
     {
-        if (QStringLiteral("Dark") == m_currentThemeName) {
-            setTheme(QStringLiteral("Light"));
+        if (QStringLiteral("Dark Modern") == m_currentThemeName) {
+            setTheme(QStringLiteral("Light Modern"));
             return;
         }
 
-        setTheme(QStringLiteral("Dark"));
+        setTheme(QStringLiteral("Dark Modern"));
     }
 
     void ThemeSet::initialize()
     {
         const auto builtInSources{QStringList{
-            QStringLiteral(":/QuickTheme/themes/dark.theme"),
-            QStringLiteral(":/QuickTheme/themes/light.theme")}};
+            QStringLiteral(":/QuickTheme/themes/dark_modern.theme"),
+            QStringLiteral(":/QuickTheme/themes/dark_plus.theme"),
+            QStringLiteral(":/QuickTheme/themes/light_modern.theme"),
+            QStringLiteral(":/QuickTheme/themes/light_plus.theme")}};
 
         for (const auto &source : builtInSources) {
             const auto loadResult{m_loader.load(source)};
@@ -141,7 +143,7 @@ namespace QuickTheme
             return;
         }
 
-        if (!setTheme(QStringLiteral("Dark"))) {
+        if (!setTheme(QStringLiteral("Dark Modern"))) {
             const auto firstTheme{m_store.names().first()};
             setTheme(firstTheme);
         }

@@ -14,6 +14,8 @@ ApplicationWindow {
 
     width: __private.defaultWidth
     height: __private.defaultHeight
+    minimumWidth: __private.minimumWidth
+    minimumHeight: __private.minimumHeight
     title: qsTr("Visual Robot")
     color: __private.windowBackground
     visible: true
@@ -107,88 +109,54 @@ ApplicationWindow {
                 exclusive: true
             }
 
-            MenuItem {
-                id: darkThemeMenuItem
+            Repeater {
+                id: themeRepeater
 
-                text: qsTr("Dark")
-                checkable: true
-                ActionGroup.group: themeActionGroup
+                model: __private.themeNames
 
-                leftPadding: QuickKitDef.dp(12)
-                rightPadding: QuickKitDef.dp(12)
+                delegate: MenuItem {
+                    required property string modelData
 
-                font {
-                    pixelSize: __private.menuFontPixelSize
+                    readonly property string themeName: modelData
+
+                    text: __private.themeDisplayName(themeName)
+                    checkable: true
+                    ActionGroup.group: themeActionGroup
+
+                    leftPadding: QuickKitDef.dp(12)
+                    rightPadding: QuickKitDef.dp(12)
+
+                    font {
+                        pixelSize: __private.menuFontPixelSize
+                    }
+
+                    palette {
+                        windowText: checked ? __private.menuItemSelectedForeground
+                                            : __private.menuItemForeground
+                        text: checked ? __private.menuItemSelectedForeground
+                                      : __private.menuItemForeground
+                    }
+
+                    background: Rectangle {
+                        color: checked ? __private.menuItemSelectedBackground
+                                       : (hovered ? __private.menuItemHoveredBackground
+                                                  : __private.menuItemBackground)
+                    }
+
+                    indicator: Rectangle {
+                        x: leftPadding
+                        y: topPadding + (availableHeight - height) / 2
+
+                        width: QuickKitDef.dp(8)
+                        height: QuickKitDef.dp(8)
+                        implicitWidth: width
+                        implicitHeight: height
+                        color: __private.menuItemIndicator
+                        visible: checked
+                    }
+
+                    onTriggered: __private.selectTheme(themeName)
                 }
-
-                palette {
-                    windowText: darkThemeMenuItem.checked ? __private.menuItemSelectedForeground
-                                                          : __private.menuItemForeground
-                    text: darkThemeMenuItem.checked ? __private.menuItemSelectedForeground
-                                                    : __private.menuItemForeground
-                }
-
-                background: Rectangle {
-                    color: darkThemeMenuItem.checked ? __private.menuItemSelectedBackground
-                                                     : (darkThemeMenuItem.hovered ? __private.menuItemHoveredBackground
-                                                                                  : __private.menuItemBackground)
-                }
-
-                indicator: Rectangle {
-                    x: darkThemeMenuItem.leftPadding
-                    y: darkThemeMenuItem.topPadding + (darkThemeMenuItem.availableHeight - height) / 2
-
-                    width: QuickKitDef.dp(8)
-                    height: QuickKitDef.dp(8)
-                    implicitWidth: width
-                    implicitHeight: height
-                    color: __private.menuItemIndicator
-                    visible: darkThemeMenuItem.checked
-                }
-
-                onTriggered: __private.selectTheme(__private.darkThemeName)
-            }
-
-            MenuItem {
-                id: lightThemeMenuItem
-
-                text: qsTr("Light")
-                checkable: true
-                ActionGroup.group: themeActionGroup
-
-                leftPadding: QuickKitDef.dp(12)
-                rightPadding: QuickKitDef.dp(12)
-
-                font {
-                    pixelSize: __private.menuFontPixelSize
-                }
-
-                palette {
-                    windowText: lightThemeMenuItem.checked ? __private.menuItemSelectedForeground
-                                                           : __private.menuItemForeground
-                    text: lightThemeMenuItem.checked ? __private.menuItemSelectedForeground
-                                                     : __private.menuItemForeground
-                }
-
-                background: Rectangle {
-                    color: lightThemeMenuItem.checked ? __private.menuItemSelectedBackground
-                                                      : (lightThemeMenuItem.hovered ? __private.menuItemHoveredBackground
-                                                                                    : __private.menuItemBackground)
-                }
-
-                indicator: Rectangle {
-                    x: lightThemeMenuItem.leftPadding
-                    y: lightThemeMenuItem.topPadding + (lightThemeMenuItem.availableHeight - height) / 2
-
-                    width: QuickKitDef.dp(8)
-                    height: QuickKitDef.dp(8)
-                    implicitWidth: width
-                    implicitHeight: height
-                    color: __private.menuItemIndicator
-                    visible: lightThemeMenuItem.checked
-                }
-
-                onTriggered: __private.selectTheme(__private.lightThemeName)
             }
         }
 
@@ -422,6 +390,18 @@ ApplicationWindow {
         /** @brief Reference height used to derive the uniform UI scale factor. */
         readonly property int defaultHeight: 768
 
+        /**
+         * @brief Smallest usable window width, 50% of the design width.
+         * @note Keeps the uniform scale factor high enough for text to stay legible.
+         */
+        readonly property int minimumWidth: __private.defaultWidth * 0.5
+
+        /**
+         * @brief Smallest usable window height, 50% of the design height.
+         * @note Keeps the uniform scale factor high enough for text to stay legible.
+         */
+        readonly property int minimumHeight: __private.defaultHeight * 0.5
+
         /** @brief Compact height shared by the menu bar and its items. */
         readonly property real menuBarHeight: QuickKitDef.dp(24)
 
@@ -434,11 +414,28 @@ ApplicationWindow {
         /** @brief Uniform scale factor that keeps layout and fonts in sync. */
         readonly property real uiScale: Math.min(widthScale, heightScale)
 
-        /** @brief Registered name of the built-in dark theme. */
-        readonly property string darkThemeName: "Dark"
+        /** @brief Registered names of the built-in themes in menu order. */
+        readonly property var themeNames: [
+            "Dark Modern",
+            "Dark+",
+            "Light Modern",
+            "Light+"
+        ]
 
-        /** @brief Registered name of the built-in light theme. */
-        readonly property string lightThemeName: "Light"
+        /**
+         * @brief Returns the translated display name of a built-in theme.
+         * @param[in] themeName Registered theme name.
+         * @return Translated menu label.
+         */
+        function themeDisplayName(themeName : string) : string {
+            switch (themeName) {
+                case "Dark Modern": return qsTr("Dark Modern")
+                case "Dark+": return qsTr("Dark+")
+                case "Light Modern": return qsTr("Light Modern")
+                case "Light+": return qsTr("Light+")
+                default: return themeName
+            }
+        }
 
         /** @brief Locale code of Simplified Chinese. */
         readonly property string simplifiedChineseLocaleName: "zh_CN"
@@ -588,8 +585,10 @@ ApplicationWindow {
 
         /** @brief Keeps the checkable theme menu items aligned with the active theme. */
         function syncThemeSelection() : void {
-            darkThemeMenuItem.checked = __private.activeThemeName === __private.darkThemeName
-            lightThemeMenuItem.checked = __private.activeThemeName === __private.lightThemeName
+            for (let index = 0; index < themeRepeater.count; ++index) {
+                const menuItem = themeRepeater.itemAt(index)
+                if (menuItem) menuItem.checked = __private.activeThemeName === menuItem.themeName
+            }
         }
 
         /**

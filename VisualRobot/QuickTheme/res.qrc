@@ -1,6 +1,8 @@
 <RCC>
     <qresource prefix="/QuickTheme">
-        <file>themes/dark.theme</file>
-        <file>themes/light.theme</file>
+        <file>themes/dark_modern.theme</file>
+        <file>themes/dark_plus.theme</file>
+        <file>themes/light_modern.theme</file>
+        <file>themes/light_plus.theme</file>
     </qresource>
 </RCC>
