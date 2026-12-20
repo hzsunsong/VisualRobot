@@ -428,7 +428,7 @@ Io/src/Io/ioloop.cpp（补充业务方法）
 `request()` 流程：
 
 1. 生成 `requestId`，分配 `wire_seq`，记入 `orders`
-2. 有空闲槽位和令牌则 `send`，进入 Inflight，记录 `deadline = now + timeout`
+2. 有空闲槽位和令牌则 `send`，进入 Inflight，记录 `deadline = now + timeout`。`now` 取**真正发出的时刻**，不从入队时刻算；每次重传重新计算 deadline
 3. 否则进 Pending
 
 超时处理（时间轮）：
@@ -590,7 +590,7 @@ Io/src/Io/ioloop.cpp（补充限流）
 2. 业务令牌桶：按包/字节计数，重传也消耗令牌
 3. 心跳令牌桶：独立，速率 = 活跃数 / 周期
 
-Pending 有界：`count >= maxPending` 返回 `Backpressure`，降到 `resumePending` 恢复。
+Pending 三重有界：`count >= maxPending`（包数上限，默认 `windowSize × 16`）或 `bytes >= maxPendingBytes`（默认 64KB）或排队年龄超出 `maxQueueDelay`（默认 1 秒）时返回 `Backpressure`；降到 `resumePending`（`windowSize × 12`）才恢复。出队时检查 `now - enqueueTime > maxQueueDelay` 的包直接判 `Timeout` 且不发送。超时检测依赖时间轮，不遍历 Pending 队列，队列大小不影响检测开销。容量推导见架构文档 7.4.2 节。
 
 `IRateStatistic` 继承 `IIoObserver` + `IoCapability`：
 
@@ -602,6 +602,8 @@ Pending 有界：`count >= maxPending` 返回 `Backpressure`，降到 `resumePen
 - 提交 10000 包，实际发出速率不超过配置上限。
 - 5 台设备时每台窗口为 2；1 台设备时窗口为 10。
 - 队列满时 `request()` 返回 `Backpressure`，降到低水位后恢复。
+- 排队年龄超过 `maxQueueDelay` 的包出队时判 `Timeout` 且未发送。
+- 超时从发送时刻起算：人为延迟入队到发送的时间，验证该段延迟不计入 RTO。
 - 速率统计：发送 N 包后，`sentPacketsPerSecond` 与预期一致；重试、超时、背压计数正确。
 
 ### 12.5 验收标准

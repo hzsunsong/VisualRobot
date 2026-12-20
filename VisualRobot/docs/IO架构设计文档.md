@@ -320,8 +320,10 @@ namespace Io
     struct IoConfig
     {
         int windowSize{DEFAULT_WINDOW_SIZE};
-        std::size_t maxPending{1024};
-        std::size_t resumePending{768};
+        std::size_t maxPending{DEFAULT_WINDOW_SIZE * 16};
+        std::size_t maxPendingBytes{64 * 1024};
+        std::size_t resumePending{DEFAULT_WINDOW_SIZE * 12};
+        Duration maxQueueDelay{1000};
         std::size_t maxRxBufferSize{1024 * 1024};
     };
 } // namespace Io
@@ -333,6 +335,7 @@ namespace Io
 - `priority` 数字越小优先级越高，默认 10。
 - 不设 `deadline`，靠 `timeout + maxRetries` 判定最终失败。
 - 所有时间字段用 `std::chrono`，变量名不带单位后缀。
+- `maxPending`、`maxPendingBytes`、`resumePending`、`maxQueueDelay` 的取值依据见 7.4 节。
 
 ### 6.2 Endpoint
 
@@ -647,7 +650,36 @@ flowchart TB
 | 业务令牌桶 | 业务发送速率 | 按配置 |
 | 心跳令牌桶 | 心跳发送速率 | 活跃数 / 心跳周期 |
 
-Pending 队列有界：`count >= maxPending` 返回 `Backpressure`，降到 `resumePending` 才恢复，避免阈值抖动。
+### 7.4.1 超时计时起点
+
+RTO 从**数据包真正发出的时刻**开始计算，不从入队时刻计算。这与 TCP、QUIC、KCP 一致：只有发出去的包才存在"未收到应答"，排队期间没有应答可等；若把排队时间计入 RTO，会把本地排队慢误判成网络超时，RTT 采样也会失真。
+
+发包时记录 `deadline = now + timeout` 并放进时间轮；每次重传重新计算 `deadline`。排队时间由 7.4.2 节的队列约束单独控制。
+
+### 7.4.2 Pending 队列容量
+
+队列大小按 Little's Law 推导：
+
+```
+排出速率 = windowSize / RTT
+队列深度 = 排出速率 × 可接受排队延迟
+```
+
+以窗口 10、RTT 50ms、可接受排队延迟 1 秒为例：排出速率 = 10 / 0.05 = 200 包/秒，队列深度 = 200 包。默认取 `maxPending = windowSize × 16 = 160`（约 0.8 秒排队延迟），保守一档。
+
+采用三重限制，不只用包数：
+
+| 限制 | 默认值 | 作用 |
+| --- | --- | --- |
+| `maxPending` | `windowSize × 16` | 包数上限，控制调度开销 |
+| `maxPendingBytes` | 64KB（Netty 高水位默认值） | 字节上限，控制内存 |
+| `maxQueueDelay` | 1 秒 | 排队年龄上限，防止包在队列里 indefinitely 等待 |
+
+任一限制触发即返回 `Backpressure`；降到 `resumePending`（`windowSize × 12`）才恢复接收，避免阈值抖动。
+
+出队时检查排队年龄：`now - enqueueTime > maxQueueDelay` 的包直接判 `Timeout`、不发送，避免白发。
+
+队列效率与时间轮解耦：入队时把 deadline 写入时间轮，到期直接拿到超时请求，**不需要遍历 Pending 队列**，因此队列大小不影响 IoLoop 的超时检测开销。
 
 ### 7.5 心跳能力
 
