@@ -9,12 +9,12 @@
 
 ### 1.1 用词约定
 
-| 用词 | 含义 |
-| --- | --- |
-| **必须** | 强制要求；新代码未满足时应在评审中退回修改 |
+| 用词     | 含义                      |
+| ------ | ----------------------- |
+| **必须** | 强制要求；新代码未满足时应在评审中退回修改   |
 | **禁止** | 强制禁止；确有必要时应先评审并在代码中说明原因 |
-| **应当** | 默认要求；不满足时需要说明理由 |
-| **可以** | 允许但不强制 |
+| **应当** | 默认要求；不满足时需要说明理由         |
+| **可以** | 允许但不强制                  |
 
 ### 1.2 基本原则
 
@@ -80,19 +80,19 @@
 
 ## 3. 命名
 
-| 对象 | 规则 | 示例 |
-| --- | --- | --- |
-| 命名空间 | 全小写或项目约定 | `core`、`util` |
-| 类 / 结构体 / 类型别名 | PascalCase | `SampleController` |
-| 函数 / 方法 | lowerCamelCase | `loadConfig()` |
-| 初始化函数 | 统一使用 `initial` | `initial()` |
-| 变量 / 参数 | lowerCamelCase | `resourceId`、`previousName` |
-| 成员变量 | `m_` + lowerCamelCase | `m_name`、`m_buffer` |
-| 常量 | UPPER_SNAKE_CASE | `MAX_RETRY_COUNT` |
-| 宏 | UPPER_SNAKE_CASE | `CHECK_PTR_RETURN` |
-| 枚举类型 | PascalCase | `ErrorCode` |
-| 枚举值 | PascalCase | `NoError` |
-| 文件名 | 全小写，同一目录风格一致 | `samplecontroller.h` |
+| 对象             | 规则                    | 示例                          |
+| -------------- | --------------------- | --------------------------- |
+| 命名空间           | 全小写或项目约定              | `core`、`util`               |
+| 类 / 结构体 / 类型别名 | PascalCase            | `SampleController`          |
+| 函数 / 方法        | lowerCamelCase        | `loadConfig()`              |
+| 初始化函数          | 统一使用 `initial`        | `initial()`                 |
+| 变量 / 参数        | lowerCamelCase        | `resourceId`、`previousName` |
+| 成员变量           | `m_` + lowerCamelCase | `m_name`、`m_buffer`         |
+| 常量             | UPPER_SNAKE_CASE      | `MAX_RETRY_COUNT`           |
+| 宏              | UPPER_SNAKE_CASE      | `CHECK_PTR_RETURN`          |
+| 枚举类型           | PascalCase            | `ErrorCode`                 |
+| 枚举值            | PascalCase            | `NoError`                   |
+| 文件名            | 全小写，同一目录风格一致          | `samplecontroller.h`        |
 
 - 布尔判断函数使用 `is`、`has`、`can` 等前缀，例如 `isValid()`。
 - 配置键、日志字段、协议字段等内部标识使用稳定英文，不随语言变化。
@@ -115,6 +115,7 @@ const QString *path{nullptr};
 ```
 
 - 后续不修改的变量使用 `const`。
+
 - 需要修改容器元素时使用引用：
 
   ```cpp
@@ -131,14 +132,21 @@ const QString *path{nullptr};
   ```
 
 - 需要固定整数宽度、浮点精度或明确表达接口语义时，写出显式类型。
+
 - `auto` 推导出代理类型、迭代器包装或不符合预期的临时类型时，写出显式类型。
+
+- 成员变量使用初始化列表的方式实现初始化。
 
 ### 4.2 指针与所有权
 
 - 声明指针类型变量时，**优先**使用智能指针；`std::unique_ptr` 优先。
+
 - 如非必要，不使用 `new`、`delete` 管理普通资源。
+
 - 如调用第三方库时必须传裸指针且最终需要调用方释放，可例外处理，但必须明确释放责任。
+
 - 需要分享所有权时才使用 `std::shared_ptr`。
+
 - 仅作观察且不修改对象时，参数或成员使用 `const T *` 或 `const T &`：
 
   ```cpp
@@ -172,7 +180,10 @@ if (!m_buffer)
 
 ### 4.5 容器清理
 
-清理 `std::list`、`std::vector`、`QList`、`QVector` 等容器时，**禁止**直接调用 `clear`，**必须**调用统一清理函数 `cxx::free`，该函数声明在 `cxx_kit.h` 中。
+清理 `std::list`、`std::vector`、`QList`、`QVector` 等容器时按用途选择：
+
+- 清空后马上重新填充的（按帧处理的数据、轮询刷新的输出缓冲区等），**应当**直接 `clear()` 保留容量，避免反复分配产生内存碎片。
+- 用完不再需要、应当释放内存的，**必须**调用 `cxx::free`（声明在 `cxx_kit.h`），它同时释放容量。
 
 ```cpp
 cxx::free(items);
@@ -197,15 +208,15 @@ cxx::free(items);
 ```cpp
 class PersonData
 {
-    std::string name;
-    std::string alias;
-
     int age{0};
     int score{0};
 
     short level{0};
 
     char grade{'A'};
+    
+    std::string name;
+    std::string alias;
 };
 ```
 
@@ -259,6 +270,7 @@ private:
   ```
 
 - 需要修改的对象使用 `T &`。
+
 - 指针类型使用 `const T *` 表达只读语义：
 
   ```cpp
@@ -348,17 +360,17 @@ bool open(const std::string &key);
 
 常用标签：
 
-| 标签 | 用途 |
-| --- | --- |
-| `@file` | 文件名 |
-| `@brief` | 一句话职责说明 |
-| `@details` | 设计背景或行为细节 |
-| `@param[in]` / `@param[out]` | 参数方向与语义 |
-| `@tparam` | 模板参数 |
-| `@return` | 返回值含义 |
-| `@note` | 调用方必须知道的约束 |
-| `@pre` | 前置条件 |
-| `///<` | 常量或枚举项的行尾说明 |
+| 标签                           | 用途          |
+| ---------------------------- | ----------- |
+| `@file`                      | 文件名         |
+| `@brief`                     | 一句话职责说明     |
+| `@details`                   | 设计背景或行为细节   |
+| `@param[in]` / `@param[out]` | 参数方向与语义     |
+| `@tparam`                    | 模板参数        |
+| `@return`                    | 返回值含义       |
+| `@note`                      | 调用方必须知道的约束  |
+| `@pre`                       | 前置条件        |
+| `///<`                       | 常量或枚举项的行尾说明 |
 
 函数体内部使用普通 `//` 注释，不使用 Doxygen 块作为行内说明。
 
@@ -410,8 +422,11 @@ return m_buffer.get();
 ### 10.3 空格与标点
 
 - 关键字后加空格：`if (...)`、`for (...)`、`switch (...)`。
+
 - 二元运算符两侧加空格，一元运算符不加空格。
+
 - 指针和引用写法：`Type *ptr`、`Type &ref`。
+
 - 命名空间闭合加注释：
 
   ```cpp
@@ -501,7 +516,7 @@ bool sample::Person::initial(const std::string &name)
 - [ ] 函数参数按基础类型、对象类型、指针类型规则传递。
 - [ ] `.cpp` 使用完全限定名平铺定义函数与成员，未使用 `namespace` 块。
 - [ ] 文件内辅助函数使用普通全局函数，未添加 `static` 且未使用匿名命名空间。
-- [ ] 容器清理使用 `cxx::free`。
+- [ ] 容器清理时，用完不再需要、应当释放内存，应使用 `cxx::free`。
 - [ ] 业务失败不使用异常；可能抛异常的库调用已捕获。
 - [ ] 异常路径有日志，主体调用流程有必要的日志。
 - [ ] 注释为英文 Doxygen，无翻译型或无效注释。
