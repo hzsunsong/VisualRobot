@@ -1,8 +1,6 @@
 # IO 模块分步实施文档
 
-> 项目：VisualRobot
 > 阶段：实施清单
-> 配套文档：`docs/IO架构设计文档.md`
 > 执行纪律：严格按步骤推进，每完成一步并执行验证后，暂停等待确认，再进入下一步。不跨步实现。
 
 ---
@@ -50,12 +48,14 @@ flowchart LR
 
 ### 1.3 通用约束
 
-- 全工程 C++17，遵循《C++编码规范.md》，细节见架构文档第 9 章。
+- 全工程 C++17，遵循《C++编码规范.md》。
+- 定义按文件分工：常量与类型别名进 `io_def.h`，简单结构体与枚举进 `io_types.h`，复杂类各自单独建文件，见《C++编码规范.md》2.5 节。
 - 变量名一律 `data`，不用 `payload`。
 - 时间用 `std::chrono`，字段名不带单位后缀。
 - 字节用 `cxx::byte` / `cxx::byte_array` / `cxx::byte_stream`。
 - 所有 ID 参数叫 `id`，不出现 `deviceId`。
 - 指针参数默认 `const T *`，非 const 例外必须在注释中说明原因。
+- 类名约定：除插件契约 `IIoPlugin` 外，所有类不以 `I` 开头；`Io` 开头的类名允许。
 - 不主动编译验证时，以静态检查和可编译的独立测试程序为准。
 
 ---
@@ -99,24 +99,24 @@ flowchart LR
 
 ### 3.1 目标
 
-建立 Io 工程，定义全部冻结接口。本步只有声明，没有实现。
+建立 Io 工程，定义全部冻结接口，产出动态库。本步只有声明，没有实现。
 
 ### 3.2 产出文件
 
 ```
 Io/
-├── CMakeLists.txt
+├── CMakeLists.txt              （BUILD_SHARED_LIBS，产出动态库）
 ├── include/Io/
-│   ├── result.h
-│   ├── io_def.h
+│   ├── io_def.h                （常量 + 类型别名 + 函数类型）
+│   ├── io_types.h              （枚举 + 纯数据结构体）
 │   ├── endpoint.h
 │   ├── iotransport.h
 │   ├── iotransportset.h
 │   ├── iofilter.h
-│   ├── iobserver.h
-│   ├── iitask.h
-│   ├── isequencecodec.h
-│   ├── idataframer.h
+│   ├── ioobserver.h
+│   ├── iotask.h
+│   ├── sequencecodec.h
+│   ├── dataframer.h
 │   ├── iocapability.h
 │   ├── ioloop.h
 │   ├── iioplugin.h
@@ -127,15 +127,15 @@ Io/
 
 ### 3.3 实现要点
 
-- `result.h`：`Io::Status` 枚举 + `Io::Result` 结构，`operator bool()` 放最前。枚举含 `SendFailed`，用于底层发送失败回调。
-- `io_def.h`：类型别名、常量、`CompletionHandler`、`DataHandler`、`RequestOptions`、`IoConfig`。`IoConfig` 含 `agingThreshold`、`urgentMargin`，常量含 `INVALID_REQUEST_ID`。
+- `io_def.h`：类型别名（`Id`、`RequestId`、`WireSeq`、`Duration`、`TimePoint`、`Iid`）、函数类型（`CompletionHandler`、`DataHandler`）、全部常量。所有默认值写成 `DEFAULT_*` 常量，与架构文档 2.4 节符号表逐一对应：`DEFAULT_WINDOW_SIZE`、`DEFAULT_PRIORITY`、`DEFAULT_TIMEOUT`、`DEFAULT_MAX_RETRIES`、`DEFAULT_MAX_PENDING`、`DEFAULT_MAX_PENDING_BYTES`、`DEFAULT_RESUME_PENDING`、`DEFAULT_MAX_QUEUE_DELAY`、`DEFAULT_AGING_THRESHOLD`、`DEFAULT_URGENT_MARGIN`、`DEFAULT_MAX_RX_BUFFER_SIZE`、`DEFAULT_WHEEL_SLOTS`、`DEFAULT_TICK_INTERVAL`、`DEFAULT_MAX_TARGETS`、`DEFAULT_MISS_LIMIT`、`DEFAULT_HEARTBEAT_INTERVAL`，以及插件版本与 `INVALID_REQUEST_ID`。常量清单以架构文档 6.1 节为准。
+- `io_types.h`：`Status` 枚举（含 `SendFailed`）、`Result`（`operator bool()` 放最前）、`RequestOptions`、`IoConfig`、`Version`、`CapabilityInfo`。结构体字段默认值引用 `io_def.h` 的 `DEFAULT_*` 常量，不写裸数字。`RequestOptions` 用 `DEFAULT_TIMEOUT`、`DEFAULT_MAX_RETRIES`、`DEFAULT_PRIORITY`；`IoConfig` 用 `DEFAULT_MAX_PENDING`、`DEFAULT_MAX_PENDING_BYTES`、`DEFAULT_RESUME_PENDING`、`DEFAULT_MAX_QUEUE_DELAY`、`DEFAULT_AGING_THRESHOLD`、`DEFAULT_URGENT_MARGIN`、`DEFAULT_MAX_RX_BUFFER_SIZE`。
 - `endpoint.h`：`Endpoint` 基类含嵌套 `Type` 枚举；`NetworkEndpoint` 抽象中间层；`Ipv4Endpoint`、`Ipv6Endpoint`、`WebSocketEndpoint`、`SerialEndpoint` 子类。
-- `iotransport.h`：方法顺序 `onData → open → isOpen → send → close`，`send` 返回 `Io::Result` 反映底层发送成败。
-- `iotransportset.h`：`transport(id)` 按 id 查找传输对象。
-- 五个钩子接口：`iofilter.h`（`onSend`/`onReceive`）、`iobserver.h`（7 个事件）、`iitask.h`（`tick`）、`isequencecodec.h`（`encode`/`decode`）、`idataframer.h`（`split`）。五个接口互不继承，都不继承 `IoCapability`。
-- `iocapability.h`：`IoCapability` 基类、`Version`、`CapabilityInfo`、`Iid` 比较函数。
-- `ioloop.h`：`IIoLoop`，方法顺序按架构文档 6.6 节，含五个钩子注册入口、三个能力方法、`queryInterface<T>` 模板助手。
-- `iioplugin.h`：`IIoPlugin` + `PLUMA_PROVIDER_HEADER(IIoPlugin)`。
+- `iotransport.h`：方法顺序 `onData → open → send → close`，不提供 `isOpen()`；`send` 返回 `Io::Result` 反映底层发送成败。
+- `iotransportset.h`：`transport(id)` 按 id 查找传输对象，非 const 例外注明懒创建写缓存。
+- 五个钩子接口：`iofilter.h`（`IoFilter`，`onSend`/`onReceive`）、`ioobserver.h`（`IoObserver`，5 个采集事件：发送/接收/重试/超时/背压）、`iotask.h`（`IoTask`，`tick(const TimePoint &now)`）、`sequencecodec.h`（`SequenceCodec`，`encode`/`decode`）、`dataframer.h`（`DataFramer`，`split`）。五个接口互不继承，都不继承 `IoCapability`。`IoObserver` 只做采集，不承载在线状态。
+- `iocapability.h`：`IoCapability` 基类，用 `DELETE_CLASS_DEFAULT_OPERATION_V(IoCapability)`（该宏已含虚析构），不重复写虚析构。
+- `ioloop.h`：`IoLoop`，方法顺序按架构文档 6.7 节，含五个钩子注册入口（`addSequenceCodec`/`addDataFramer` 用 `const` 指针）、三个能力方法、`queryInterface<T>` 模板助手。非 const 指针参数在声明处注释原因。
+- `iioplugin.h`：`IIoPlugin` + `PLUMA_PROVIDER_HEADER(IIoPlugin)`，这是唯一以 `I` 开头的类。
 - `iioplugin.cpp`：`PLUMA_PROVIDER_SOURCE(IIoPlugin, IO_PLUGIN_VERSION, IO_PLUGIN_LOWEST_VERSION)`。
 - 所有头文件用宏保护 `IO_XXX_H`，英文 Doxygen 注释。
 - 所有接口类用 `DELETE_CLASS_DEFAULT_OPERATION_V` 禁用拷贝。
@@ -145,15 +145,15 @@ Io/
 写独立测试程序 `compile_test.cpp`，逐个 include 所有头文件，空 `main()`：
 
 ```cpp
-#include "io/result.h"
 #include "io/io_def.h"
+#include "io/io_types.h"
 #include "io/endpoint.h"
 #include "io/iotransport.h"
 #include "io/iofilter.h"
-#include "io/iobserver.h"
-#include "io/iitask.h"
-#include "io/isequencecodec.h"
-#include "io/idataframer.h"
+#include "io/ioobserver.h"
+#include "io/iotask.h"
+#include "io/sequencecodec.h"
+#include "io/dataframer.h"
 #include "io/iocapability.h"
 #include "io/ioloop.h"
 // ... 其余头文件
@@ -168,14 +168,16 @@ int main()
 
 - `Io::Result{}` 转 bool 为 true；`{Io::Status::Timeout}` 转 bool 为 false。
 - 构造 `Ipv4Endpoint{"192.168.0.1", 5050}`，基类指针 `dynamic_cast` 取回子类，读到 host 和 port。
-- `RequestOptions{}` 的 `timeout` 为 `Duration{50}`，`maxRetries` 为 3。
+- `RequestOptions{}` 的 `timeout` 为 `DEFAULT_TIMEOUT`，`maxRetries` 为 `DEFAULT_MAX_RETRIES`。
 - 五个钩子接口之间、钩子与 `IoCapability` 之间没有继承关系（用 `std::is_base_of` 断言）。
+- `IoTransport` 没有 `isOpen` 方法（编译期不可调用）。
 
 ### 3.5 验收标准
 
 - 全部头文件可独立编译，零错误零警告。
 - 断言全部通过。
-- 接口清单与架构文档第 10 章一致。
+- 接口清单与架构文档第 9 章一致。
+- Io 工程产出动态库。
 
 ---
 
@@ -183,13 +185,13 @@ int main()
 
 ### 4.1 目标
 
-实现所有插件共用的状态管理与按 id 缓存，插件后续只需实现真实传输。
+实现所有插件共用的状态管理与按 id 缓存，产出动态库，插件后续只需实现真实传输。
 
 ### 4.2 产出文件
 
 ```
 IoBase/
-├── CMakeLists.txt
+├── CMakeLists.txt              （BUILD_SHARED_LIBS，产出动态库）
 ├── include/IoBase/
 │   ├── basetransport.h
 │   ├── basetransportset.h
@@ -203,10 +205,10 @@ IoBase/
 
 `BaseTransport` 实现 `IoTransport` 中不依赖具体 IO 技术的部分：
 
-- `m_opened` 状态 + `isOpen()`
+- `m_opened`：内部状态，供 `open`/`close` 维护；不对外暴露 `isOpen()`，在线状态由心跳能力的 `online(id, bool)` 回调通知。
 - `onData(handler)` 把回调存进 `m_handler`
 - `notifyData(data)`：追加到 `m_rxBuffer`，本步仅缓存，解包逻辑在第 8 步加入
-- `open/close` 只改状态，真实连接留给派生类 override
+- `open/close`：维护 `m_opened`，真实连接留给派生类 override
 - `send()` 纯虚
 
 `BaseTransportSet` 实现 `IoTransportSet`：
@@ -229,6 +231,7 @@ IoBase/
 - 缓存命中与隔离正确。
 - 生命周期方法行为正确。
 - 无内存泄漏。
+- IoBase 工程产出动态库。
 
 ---
 
@@ -285,10 +288,10 @@ Io/src/Io/ioloop.cpp   （补充钩子与能力方法）
 钩子注册，五个入口各自存入对应的容器，彼此独立：
 
 - `addFilter(IoFilter *)` → 追加到 filter 链
-- `addObserver(IIoObserver *)` → 追加到观察者列表
-- `addTask(IIoTask *)` → 追加到周期任务列表
-- `addSequenceCodec(ISequenceCodec *)` → 保存为唯一编解码器
-- `addDataFramer(IDataFramer *)` → 保存为唯一分帧器
+- `addObserver(IoObserver *)` → 追加到观察者列表
+- `addTask(IoTask *)` → 追加到周期任务列表
+- `addSequenceCodec(const SequenceCodec *)` → 保存为唯一编解码器
+- `addDataFramer(const DataFramer *)` → 保存为唯一分帧器
 
 能力注册，只处理服务型能力：
 
@@ -298,7 +301,7 @@ Io/src/Io/ioloop.cpp   （补充钩子与能力方法）
 
 ### 6.4 验证方法
 
-定义三类对象：一个 `IoFilter` 实现、一个 `IIoObserver` 实现、一个 `IoCapability` 实现：
+定义三类对象：一个 `IoFilter` 实现、一个 `IoObserver` 实现、一个 `IoCapability` 实现：
 
 - 五个钩子入口注册后，各自容器内元素数正确增加；Codec 与 Framer 再次注册会替换旧对象。
 - `addCapability` 后，`queryInterface<T>(loop)` 取回的指针与注册对象一致。
@@ -402,22 +405,24 @@ LibhvPlugin/
 - `send(data)`：通过 WebSocket 帧发送，返回 `Io::Result` 反映本次发送成败
 - `onmessage` 回调：收到完整消息（自带消息边界，不处理粘包）→ 调 `notifyData(data)`
 - `close()`：关闭连接、清状态
+- 连接相关错误通过 `open`/`send` 的 `Result` 与 `SendFailed` 回调上报；在线与离线由心跳能力的 `online(id, bool)` 通知，不提供 `isOpen()`
 
 约束：插件内不许出现 asio、Qt 或其它 IO 库。
 
 ### 8.4 验证方法
 
 - 起本地 WebSocket echo server。
-- `open(WebSocketEndpoint{...})` 成功，`isOpen()` 为 true。
+- `open(WebSocketEndpoint{...})` 返回 `Status::Ok`。
 - `send("ping")`，核心 `handleData` 收到 `"ping"`。
 - 打印线程 id：libhv 读回调在插件线程，`handleData` 在 loop 线程，中间经过 `post`。
-- 连接断开时 `send()` 返回失败状态。
+- 连接断开时 `send()` 返回失败状态，核心回调 `SendFailed`。
 
 ### 8.5 验收标准
 
 - 字节双向流动正确。
 - 线程归属正确，跨线程通过 post。
 - WebSocket 连接与关闭正常，发送失败能被上层感知。
+- 在线状态由心跳 `online(id, bool)` 回调通知，无 `isOpen()` 查询接口，`IoObserver` 不承载连接状态。
 
 ---
 
@@ -440,13 +445,15 @@ Io/src/Io/ioloop.cpp（补充业务方法）
 数据结构：
 
 - `orders`：`std::map<WireSeq, RequestId>`，一张表
-- `Inflight`：最多 `windowSize` 个槽位，每槽存 `RequestId`、`wire_seq`、`retryCount`、`attemptDeadline`、`generation`、`options`、`handler`
+- `Inflight`：最多 `N` 个槽位，每槽存 `RequestId`、`wire_seq`、`retryCount`、`attemptDeadline`、`generation`、`options`、`handler`
 - `Pending`：分层优先队列，层内按 `requestDeadline` 升序
-- 时间轮：`array<vector<TimerEntry>, 256>` + 游标 + 每 1ms 一拍
+- 时间轮：`array<vector<TimerEntry>, W>` + 游标 + 每 `Δ` 一拍，`W`、`Δ` 为 `io_def.h` 常量
+
+`generation` 是请求的代次，相当于版本号。每登记一次时间轮条目，请求的代次加 1，新条目带上该值；请求对象记住自己当前是第几代。取出条目时，条目代次与请求当前代次一致才处理，不一致说明它已被新登记取代或请求已结束，直接丢弃。这样旧条目不必从轮子里删除，靠代次自然失效。
 
 `request()` 流程：
 
-1. 在入口记 `requestDeadline = now + timeout × (maxRetries + 1)`，生成 `requestId`。计时从这一刻开始，业务点击按钮的等待时间计入预算。
+1. 在入口记 `requestDeadline = now + T × (K + 1)`，生成 `requestId`。计时从这一刻开始，调用方的等待时间计入预算。
 2. 入队准入：`预估排队时间 = Pending 长度 / μ`，若 `now + 预估排队时间 ≥ requestDeadline`，立即通过 `handler` 回调 `Backpressure`，返回 `INVALID_REQUEST_ID`。
 3. 准入通过则写入时间轮，条目类型 `Total`，`deadline = requestDeadline`。
 4. 进入 Pending 对应优先级层，层内按 `requestDeadline` 升序。
@@ -466,30 +473,31 @@ Io/src/Io/ioloop.cpp（补充业务方法）
 4. 再次检查 `now ≥ requestDeadline`，是则判 `Timeout`、不发送。
 5. 调 `transport.send(data)`。
    - 返回失败：清理 `orders`、释放槽位，立即同步回调 `SendFailed`，不重传。
-   - 返回成功：记 `attemptDeadline = now + timeout`（不超过 `requestDeadline`），`generation` 加 1，进 `Inflight`，时间轮条目的 `deadline` 更新为 `attemptDeadline`、类型改为 `Attempt`。
+   - 返回成功：记 `attemptDeadline = now + T`（不超过 `requestDeadline`），`generation` 加 1，进 `Inflight`，向时间轮登记新的 `Attempt` 条目（旧条目靠代次失效）。
 
 时间轮到期处理：
 
 - 取出条目时先比对 `generation`，与请求当前值不符则直接丢弃（惰性失效）。
-- 类型 `Total`：请求未完成 → 最终 `Timeout`，清理状态，回调业务。
-- 类型 `Attempt` 且 `retryCount < maxRetries`：`wire_seq+1`、`retryCount+1`、重算 `attemptDeadline`、`generation` 加 1、重新编码发送。
-- 类型 `Attempt` 且 `retryCount >= maxRetries`：最终 `Timeout`，清理状态，回调业务。
+- 类型 `Total`：请求未完成 → 最终 `Timeout`，清理状态，回调。
+- 类型 `Attempt` 且 `retryCount < K`：`wire_seq+1`、`retryCount+1`、重算 `attemptDeadline`、`generation` 加 1、重新编码发送。
+- 类型 `Attempt` 且 `retryCount >= K`：最终 `Timeout`，清理状态，回调。
 
 收到 ACK：
 
-- `codec.decode` 解析序列号，查 `orders`，命中则完成业务、回调成功。
+- `codec.decode` 解析序列号，查 `orders`，命中则完成请求、回调成功。
+- 请求状态改为终态，`generation` 加 1，使轮中残留条目失效。
 - 遍历 `orders` 删除所有 value 等于该 `requestId` 的项。
 - 释放槽位，触发下一轮调度。
 - 未命中视为迟到 ACK 丢弃。
 
 `sendOnly()`：分配 `wire_seq` 发出，不记 `orders`、不进 Inflight、不等 ACK。
 
-`cancel()`：从 Pending 或 Inflight 移除，清理 `orders`，回调 `Canceled`。
+`cancel()`：从 Pending 或 Inflight 移除，请求状态改为终态、`generation` 加 1，清理 `orders`，回调 `Canceled`。
 
 ### 9.4 验证方法
 
-- 发一包、回 ACK，业务回调恰好 1 次。
-- `timeout=50`、`maxRetries=3`，观察 `wire_seq` 依次 10、11、12、13。
+- 发一包、回 ACK，回调恰好 1 次。
+- `T = 50ms`、`K = 3`，观察 `wire_seq` 依次 10、11、12、13。
 - 完成后再回旧序列号，回调次数不增加。
 - 重试次数用尽，回调 `Timeout` 一次，槽位释放，Pending 中的下一包被补入。
 - 入队后人为拖延到 `requestDeadline` 之后才轮到出队，验证出队时不发送、直接回调 `Timeout`。
@@ -501,8 +509,8 @@ Io/src/Io/ioloop.cpp（补充业务方法）
 
 ### 9.5 验收标准
 
-- 计时从 `request()` 入口开始，排队时间计入业务预算。
-- 重传对业务透明，成功/超时回调各恰好一次。
+- 计时从 `request()` 入口开始，排队时间计入调用方预算。
+- 重传对调用方透明，成功/超时回调各恰好一次。
 - 幂等正确，迟到 ACK 不重复触发。
 - 发送失败与超时是不同结果，前者不重传。
 - 低优先级请求不被饿死，但也不突破总预算。
@@ -513,7 +521,7 @@ Io/src/Io/ioloop.cpp（补充业务方法）
 
 ### 10.1 目标
 
-接入 `IDataFramer` 与 `ISequenceCodec` 两个钩子，解决粘包半包与序列号解析。
+接入 `DataFramer` 与 `SequenceCodec` 两个钩子，解决粘包半包与序列号解析。
 
 ### 10.2 产出文件
 
@@ -524,12 +532,12 @@ Io/src/Io/ioloop.cpp（补充 handleData 流程）
 
 ### 10.3 实现要点
 
-`IDataFramer` 通过 `addDataFramer` 单实例注册，`ISequenceCodec` 通过 `addSequenceCodec` 单实例注册。
+`DataFramer` 通过 `addDataFramer` 单实例注册，`SequenceCodec` 通过 `addSequenceCodec` 单实例注册。
 
 `BaseTransport` 增加：
 
 - `cxx::byte_array m_rxBuffer`
-- `framer(const IDataFramer *)` 注入点
+- `framer(const DataFramer *)` 注入点
 - `notifyData(data)` 完整实现：
   1. 追加到 `m_rxBuffer`
   2. 超 `maxRxBufferSize` 记录错误并清空
@@ -569,51 +577,55 @@ Io/src/Io/ioloop.cpp（补充 handleData 流程）
 
 ### 11.1 目标
 
-实现心跳能力，支持显式增删设备、在线状态通知、动态批大小。
+建立 IoCapacities 工程，实现心跳能力，支持显式增删目标、在线状态通知、动态批大小。
 
 ### 11.2 产出文件
 
 ```
-Io/include/Io/iheartbeat.h
-Io/src/Io/iheartbeat.cpp
+IoCapacities/
+├── CMakeLists.txt              （静态库）
+├── include/IoCapacities/
+│   └── heartbeat.h
+└── src/IoCapacities/
+    └── heartbeat.cpp
 ```
 
 ### 11.3 实现要点
 
-`IHeartbeat` 同时实现 `IoCapability` 与 `IIoTask`，自带 Iid 与 Version。注册时走两个入口：`addCapability` 让业务能查询，`addTask` 让核心每拍调用 `tick`。
+`Heartbeat` 同时实现 `IoCapability` 与 `IoTask`，自带 Iid 与 Version。注册时走两个入口：`addCapability` 让调用方能查询，`addTask` 让核心每拍调用 `tick`。
 
 对外能力方法：
 
 - `enabled(bool)`：默认 false
 - `interval(const Duration &)`：默认 30s
 - `missLimit(int)`：默认 5
-- `addTarget(id, endpoint)` / `removeTarget(id)`
+- `addTarget(Id id, const Endpoint &endpoint)` / `removeTarget(Id id)`
 - `online(const std::function<void(Id, bool)> &handler)`
 
 内部周期逻辑：
 
-- 时间轮槽数 = `interval / tick间隔`，动态计算
+- 时间轮槽数 = `interval / Δ`，动态计算
 - `slot = hash(id) % 槽数`
 - `batchSize = ceil(活跃数 / 槽数)`
-- 每拍逐台判断 `missed[id]`：`>= missLimit` 回调 `handler(id, false)` 并标离线；否则发心跳并 `missed[id] += 1`
+- 每拍逐目标判断 `missed[id]`：`>= missLimit` 回调 `handler(id, false)` 并标离线；否则发心跳并 `missed[id] += 1`
 - 收心跳 ACK：`missed[id] = 0`，回调 `handler(id, true)`
 - `removeTarget` 只停止心跳，不报离线
 - 心跳有独立令牌桶，速率 = 活跃数 / 周期
-- 通过 `IIoObserver` 订阅 `onSent/onReceived`，数据正常收发也回调在线
+- 通过 `IoObserver` 订阅 `onSent/onReceived`，数据正常收发也回调在线
 
 ### 11.4 验证方法
 
 - 默认关闭时无心跳流量。
-- 注册 10 台，观察批大小随计算变化；注册 10000 台，批大小随之变化。
-- 某台连续 5 拍无 ACK → 回调 `handler(id, false)`；中途应答 → 计数清零、回调 `handler(id, true)`。
-- 固件升级场景：`removeTarget` 后该设备不再发心跳，且不触发离线回调；`addTarget` 后恢复。
-- 业务数据正常收发时，在线回调被触发。
+- 注册 10 个目标，观察批大小随计算变化；注册 M 个（默认 10000）目标，批大小随之变化。
+- 某目标连续 5 拍无 ACK → 回调 `handler(id, false)`；中途应答 → 计数清零、回调 `handler(id, true)`。
+- 长任务场景：`removeTarget` 后该目标不再发心跳，且不触发离线回调；`addTarget` 后恢复。
+- 数据正常收发时，在线回调被触发。
 - 只调 `addCapability` 不调 `addTask` 时，`tick` 不被引擎调用，验证两个入口各司其职。
 
 ### 11.5 验收标准
 
 - 默认关闭，显式启用。
-- 逐台判定，非整批。
+- 逐目标判定，非整批。
 - 在线状态统一走一个回调出口。
 - 心跳不进业务窗口、令牌桶、三张表。
 - 能力入口与任务入口分工明确。
@@ -630,8 +642,8 @@ Io/src/Io/iheartbeat.cpp
 
 ```
 Io/include/Io/tokenbucket.h
-Io/include/Io/iratestatistic.h
-Io/src/Io/iratestatistic.cpp
+IoCapacities/include/IoCapacities/ratestatistic.h
+IoCapacities/src/IoCapacities/ratestatistic.cpp
 Io/src/Io/ioloop.cpp（补充限流）
 ```
 
@@ -639,15 +651,15 @@ Io/src/Io/ioloop.cpp（补充限流）
 
 限流三层：
 
-1. 全局窗口 `windowSize`（默认 10），每会话 `max(1, windowSize/activeCount)`，轮询派发
+1. 全局窗口 `N`（默认 10），每会话 `max(1, N/activeCount)`，轮询派发
 2. 业务令牌桶：按包/字节计数，重传也消耗令牌
 3. 心跳令牌桶：独立，速率 = 活跃数 / 周期
 
-Pending 三重有界：包数、字节数、排队年龄任一超限即返回 `Backpressure`；降到 `resumePending` 才恢复。容量按架构文档 7.6 节的 Little's Law 推导，排队延迟上限取业务最短 `timeout`，具体容量取 `μ × D`、`maxPendingBytes`、`λ_peak × D_burst` 三者最小值。
+Pending 三重有界：包数、字节数、排队年龄任一超限即返回 `Backpressure`；降到 `resumePending` 才恢复。容量按架构文档 7.6 节的 Little's Law 推导，排出速率 `μ = N / RTT`，排队延迟上限 `D` 取最短 `T`，具体容量取 `μ × D`、`maxPendingBytes`、`λ_peak × D_burst` 三者最小值。
 
 出队时检查 `now - enqueueTime > maxQueueDelay` 的包直接判 `Timeout` 且不发送。入队时就把 `requestDeadline` 写入时间轮，超时检测不遍历 Pending 队列，队列大小不影响检测开销。
 
-`IRateStatistic` 同时实现 `IIoObserver` 与 `IoCapability`。注册时走两个入口：`addObserver` 让核心把事件推送给它，`addCapability` 让业务能查询统计结果。
+`RateStatistic` 同时实现 `IoObserver` 与 `IoCapability`。注册时走两个入口：`addObserver` 让核心把事件推送给它，`addCapability` 让调用方能查询统计结果。
 
 - 采集：`onSent/onReceived/onRetried/onTimeout/onBackpressure`
 - 查询：每秒收发字节数、包数、重试次数、超时次数、背压次数、Pending 数、Inflight 数
@@ -655,10 +667,10 @@ Pending 三重有界：包数、字节数、排队年龄任一超限即返回 `B
 ### 12.4 验证方法
 
 - 提交 10000 包，实际发出速率不超过配置上限。
-- 5 台设备时每台窗口为 2；1 台设备时窗口为 10。
-- 队列满时 `request()` 返回 `Backpressure`，降到低水位后恢复。
+- 5 个目标时每个窗口为 2；1 个目标时窗口为 10。
+- 队列满时 `request()` 回调 `Backpressure`，降到低水位后恢复。
 - 排队年龄超过 `maxQueueDelay` 的包出队时判 `Timeout` 且未发送。
-- 计时从 `request()` 入口起算：人为延迟入队到发送的时间，验证该段延迟计入业务预算。
+- 计时从 `request()` 入口起算：人为延迟入队到发送的时间，验证该段延迟计入调用方预算。
 - 速率统计：发送 N 包后，`sentPacketsPerSecond` 与预期一致；重试、超时、背压计数正确。
 
 ### 12.5 验收标准
@@ -680,7 +692,7 @@ Pending 三重有界：包数、字节数、排队年龄任一超限即返回 `B
 
 ```
 IoFilters/
-├── CMakeLists.txt
+├── CMakeLists.txt              （静态库）
 ├── include/IoFilters/
 │   ├── tlsfilter.h
 │   └── compressfilter.h
@@ -692,23 +704,23 @@ Io/src/Io/ioloop.cpp（补充 Filter 调用）
 
 ### 13.3 实现要点
 
-- `IoFilters` 产出静态库，依赖 Io，不依赖业务模块。
+- `IoFilters` 产出静态库，依赖 Io，不依赖上层模块。
 - `TlsFilter` / `CompressFilter` 继承 `IoFilter`，实现 `onSend`/`onReceive`。
 - `IoLoop::send` 按注册顺序调每个 filter 的 `onSend`。
 - `IoLoop::handleData` 按注册顺序调每个 filter 的 `onReceive`（有状态，必须在 loop 线程）。
-- App 里：创建 filter 对象 → `addFilter` 注册。
+- 主工程里：创建 filter 对象 → `addFilter` 注册。
 
 ### 13.4 验证方法
 
-- 编译 IoFilters 静态库并被 App 链接。
+- 编译 IoFilters 静态库并被主工程链接。
 - 注册 TlsFilter 与 CompressFilter，明文经 `onSend → onReceive` 往返一致。
 - 不注册任何 Filter 时，数据原样收发，插件代码零改动。
-- 在业务工程写一个专用 Filter，通过 `addFilter` 注册，验证链机制对外部实现同样有效。
+- 在上层工程写一个专用 Filter，通过 `addFilter` 注册，验证链机制对外部实现同样有效。
 
 ### 13.5 验收标准
 
 - Filter 链按序调用，数据往返一致。
-- 通用 Filter 内置、业务 Filter 外部注入，两条路径都可用。
+- 通用 Filter 内置、专用 Filter 外部注入，两条路径都可用。
 - 不修改核心接口。
 
 ---
@@ -726,7 +738,7 @@ Io/src/Io/ioloop.cpp（补充 Filter 调用）
 | 6 | WebSocket 收发 | 本地 echo server |
 | 7 | 计时起点、准入、调度、重传、幂等 | 排队超时 + 序列号递增 + 迟到 ACK |
 | 8 | 粘包半包与编解码 | 半包/多包 + 两种 codec |
-| 9 | 心跳与在线通知 | 逐台判定 + 动态批大小 |
+| 9 | 心跳与在线通知 | 逐目标判定 + 动态批大小 |
 | 10 | 限流与统计 | 速率上限 + 统计数值 |
 | 11 | Filter 链 | 往返一致 + 外部注入 |
 
