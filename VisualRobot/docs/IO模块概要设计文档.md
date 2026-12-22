@@ -130,9 +130,12 @@ IoCapacities/
 ```cpp
 namespace Io
 {
-    using Id = std::uint64_t;
-    using RequestId = std::uint64_t;
-    using WireSeq = std::uint64_t;
+    // 三种标识的位数由业务协议决定，修改以下别名即可适配不同协议。
+    // 示例：线上序号按既有协议为 2 字节，定义为 uint16_t。
+    using Id = std::uint64_t;         // 通道编号
+    using RequestId = std::uint64_t;  // 请求编号
+    using WireSeq = std::uint16_t;      // 线上序号
+
     using Duration = std::chrono::milliseconds;
     using TimePoint = std::chrono::steady_clock::time_point;
     using Iid = std::array<cxx::byte, 16>;
@@ -165,8 +168,6 @@ namespace Io
     static constexpr auto DEFAULT_RX_QUEUE_BYTES{64 * 1024};
     static constexpr auto DEFAULT_RX_HIGH_WATERMARK{80};
     static constexpr auto DEFAULT_RX_LOW_WATERMARK{40};
-
-    static constexpr auto INVALID_REQUEST_ID{0};
 } // namespace Io
 ```
 
@@ -431,6 +432,8 @@ namespace Io
 `io/ioloop.h`。方法顺序：初始化 → 钩子注册 → 能力注册 → 业务操作 → 运行控制 → 清理。
 
 ```cpp
+#include <optional>
+
 namespace Io
 {
     class IoLoop
@@ -456,9 +459,9 @@ namespace Io
         virtual const IoCapability *queryInterface(const Iid &iid) const = 0;
 
         // 业务操作：三种场景
-        virtual RequestId request(Id id, const cxx::byte_array &data,
-                                  const RequestOptions &options,
-                                  const CompletionHandler &handler) = 0;
+        virtual std::optional<RequestId> request(Id id, const cxx::byte_array &data,
+                                                 const RequestOptions &options,
+                                                 const CompletionHandler &handler) = 0;
         virtual void sendOnly(Id id, const cxx::byte_array &data) = 0;
         virtual void onPush(const DataHandler &handler) = 0;
         virtual void cancel(RequestId requestId) = 0;
@@ -491,7 +494,7 @@ namespace Io
 | `flowControl` | 非 const 指针 | 插件在 `pause`/`resume` 中修改连接状态 |
 | `capability` | 非 const 指针 | 能力对象需经非 const 的 `queryInterface` 取回 |
 
-`request()` 返回值约定：入队成功返回有效 `requestId`；入队被准入检查拒绝时，立即通过 `handler` 回调 `Backpressure`，返回 `INVALID_REQUEST_ID`（0）。
+`request()` 返回值约定：入队成功返回包含有效 `requestId` 的 `std::optional`；入队被准入检查拒绝时，立即通过 `handler` 回调 `Backpressure`，返回空值。返回值不占用任何具体编号作为无效标记。
 
 ### 4.6 插件契约
 
@@ -547,7 +550,7 @@ namespace Io
 ```cpp
 struct RequestContext
 {
-    RequestId requestId{INVALID_REQUEST_ID};
+    RequestId requestId{};
     Id id{0};
     WireSeq wireSeq{0};
     int retryCount{0};
@@ -616,7 +619,7 @@ struct TimerEntry
 {
     TimePoint deadline{};
     TimerKind kind{TimerKind::Total};
-    RequestId requestId{INVALID_REQUEST_ID};
+    RequestId requestId{};
     WireSeq wireSeq{0};
     uint32_t rounds{0};
     uint32_t generation{0};
@@ -884,7 +887,7 @@ namespace Io
 ```mermaid
 flowchart TD
     A["request() 入口<br/>记 requestDeadline<br/>生成 requestId"] --> B{"入队准入<br/>预估排队时间<br/>< 剩余预算?"}
-    B -- 否 --> B1["handler 回调 Backpressure<br/>返回 INVALID_REQUEST_ID"]
+    B -- 否 --> B1["handler 回调 Backpressure<br/>/返回空 optional"]
     B -- 是 --> C["入队 pending<br/>写时间轮（Total）"]
     C --> D{"有空闲槽位<br/>且令牌足够?"}
     D -- 否 --> C

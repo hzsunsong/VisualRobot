@@ -54,7 +54,9 @@
 | `requestId` | 原子自增 | 1 |
 | `wireSeq` | 原子自增 | 1 |
 
-`0` 保留为无效值，因此生成器从 1 开始。
+标识的具体类型由业务决定（见各文档的 `io_def.h`），生成器从 1 开始。跨过类型上限时回绕到 1，并跳过仍在使用的标识。
+
+`request()` 的返回值使用 `std::optional<RequestId>`：入队成功返回有效编号，入队被拒时返回空值。不占用任何一个具体编号作为无效标记，因此不依赖"某个值保留为无效值"的约定。
 
 ### 2.3 错误处理
 
@@ -433,7 +435,7 @@ ctx.state = Pending
 estimatedWait = pendingSize / μ
 若 now + estimatedWait >= ctx.requestDeadline:
     handler(requestId, Result{Status::Backpressure}, {})
-    return INVALID_REQUEST_ID
+    return 空 optional
 
 // 登记入队
 写入 m_contexts
@@ -448,7 +450,7 @@ return ctx.requestId
 | --- | --- |
 | `timeout` 为 0 | 视为不超时，不参与超时检测 |
 | `maxRetries` 为负 | 钳制为 0，即只发一次 |
-| 队列已满 | 回调 `Backpressure`，返回 `INVALID_REQUEST_ID` |
+| 队列已满 | 回调 `Backpressure`，返回空 optional |
 
 ### 6.3 两个截止时刻的语义
 

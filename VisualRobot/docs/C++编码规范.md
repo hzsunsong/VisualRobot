@@ -104,6 +104,13 @@
 | 枚举值            | PascalCase            | `NoError`                   |
 | 文件名            | 全小写，同一目录风格一致          | `samplecontroller.h`        |
 
+- 类型别名使用 `using` 声明时，按「类型」命名，**必须**使用 PascalCase，**禁止**使用 UPPER_SNAKE_CASE（该写法保留给常量与宏，避免与宏冲突并造成语义误导）：
+
+  ```cpp
+  using DeviceId = uint64_t;   // 推荐：类型别名遵循类型命名
+  using DEVICE_ID = uint64_t;  // 禁止：与宏/常量命名空间重叠
+  ```
+
 - 布尔判断函数使用 `is`、`has`、`can` 等前缀，例如 `isValid()`。
 - 配置键、日志字段、协议字段等内部标识使用稳定英文，不随语言变化。
 - 不为风格统一而修改已发布的外部契约名称。

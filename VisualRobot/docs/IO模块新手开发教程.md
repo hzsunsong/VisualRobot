@@ -142,7 +142,7 @@ flowchart TB
 
 ### 一个具体例子
 
-假设协议规定报文格式是"4 字节序号 + 4 字节长度 + 载荷"。
+假设协议规定报文格式是"2 字节序号 + 4 字节长度 + 载荷"，序号宽度与 `WireSeq` 的定义一致。
 
 - 协议层（调用方工程）实现一个 `SequenceCodec`，负责往报文里写序号、从报文里读序号。
 - 核心在发送前调 `codec.encode(data, seq)`，收到后调 `codec.decode(data, seq)`。
@@ -162,11 +162,13 @@ flowchart TB
 
 模块里有三个编号，最容易混。先看它们的分工：
 
-| 编号 | 谁给的 | 用在哪 | 作用 |
-| --- | --- | --- | --- |
-| `id` | 调用方 | 每次通信 | 跟哪个通道说话 |
-| `requestId` | 核心 | `request()` 的返回值 | 认领"这一单的回调" |
-| `wireSeq` | 核心 | 藏在报文里 | 对端识别"这是第几次发送" |
+| 编号 | 谁给的 | 用在哪 | 代码类型 | 作用 |
+| --- | --- | --- | --- | --- |
+| `id` | 调用方 | 每次通信 | `Id` | 跟哪个通道说话 |
+| `requestId` | 核心 | `request()` 的返回值 | `RequestId` | 认领"这一单的回调" |
+| `wireSeq` | 核心 | 藏在报文里 | `WireSeq` | 对端识别"这是第几次发送" |
+
+三种编号的**位数由业务协议决定**，代码中用类型别名定义。例如线上序号按既有协议为 2 字节，就写 `using WireSeq = std::uint16_t;`。换一种协议只需改别名，不用改使用它的代码。
 
 ### 用快递打比方
 
@@ -202,6 +204,7 @@ flowchart LR
 ### 本章小结
 
 - `id` 是通道，`requestId` 是请求，`wireSeq` 是每次发送的序号。
+- 三种编号的位数由业务决定，代码中用 `Id`、`RequestId`、`WireSeq` 三个类型别名定义。
 - 重传必须换新的 `wireSeq`。
 - 核心用一张表把 `wireSeq` 翻译回 `requestId`，结束时按 `requestId` 批量清理。
 
@@ -506,9 +509,12 @@ target_link_libraries(IoBase PUBLIC Io cxx)
 
 namespace Io
 {
-    using Id = std::uint64_t;
-    using RequestId = std::uint64_t;
-    using WireSeq = std::uint64_t;
+    // 三种标识的位数由业务协议决定，修改以下别名即可适配不同协议。
+    // 示例：线上序号按既有协议为 2 字节，定义为 uint16_t。
+    using Id = std::uint64_t;         // 通道编号
+    using RequestId = std::uint64_t;  // 请求编号
+    using WireSeq = std::uint16_t;      // 线上序号
+
     using Duration = std::chrono::milliseconds;
     using TimePoint = std::chrono::steady_clock::time_point;
     using Iid = std::array<cxx::byte, 16>;
@@ -541,8 +547,6 @@ namespace Io
     static constexpr auto DEFAULT_RX_QUEUE_BYTES{64 * 1024};
     static constexpr auto DEFAULT_RX_HIGH_WATERMARK{80};
     static constexpr auto DEFAULT_RX_LOW_WATERMARK{40};
-
-    static constexpr auto INVALID_REQUEST_ID{0};
 } // namespace Io
 
 #endif // IO_IO_DEF_H
@@ -1221,6 +1225,8 @@ int main()
 #ifndef IO_IOLOOP_H
 #define IO_IOLOOP_H
 
+#include <optional>
+
 #include "cxx/cxx_def.h"
 #include "io/dataframer.h"
 #include "io/io_def.h"
@@ -1251,9 +1257,9 @@ namespace Io
         virtual IoCapability *queryInterface(const Iid &iid) = 0;
         virtual const IoCapability *queryInterface(const Iid &iid) const = 0;
 
-        virtual RequestId request(Id id, const cxx::byte_array &data,
-                                  const RequestOptions &options,
-                                  const CompletionHandler &handler) = 0;
+        virtual std::optional<RequestId> request(Id id, const cxx::byte_array &data,
+                                                 const RequestOptions &options,
+                                                 const CompletionHandler &handler) = 0;
         virtual void sendOnly(Id id, const cxx::byte_array &data) = 0;
         virtual void onPush(const DataHandler &handler) = 0;
         virtual void cancel(RequestId requestId) = 0;
@@ -1301,11 +1307,13 @@ namespace Io
 
 `request()` 返回 `RequestId`，但它有三种可能的结局：
 
-| 结局 | `RequestId` 的值 | 回调 |
+| 结局 | 返回值 | 回调 |
 | --- | --- | --- |
-| 入队成功 | 有效（≥ 1） | 之后必有且仅有一次回调 |
-| 入队被拒 | `INVALID_REQUEST_ID`（0） | 立即回调 `Backpressure` |
-| 参数非法 | `INVALID_REQUEST_ID`（0） | 立即回调 `InvalidArgument` |
+| 入队成功 | `std::optional`，包含有效 `RequestId` | 之后必有且仅有一次回调 |
+| 入队被拒 | 空 `std::optional` | 立即回调 `Backpressure` |
+| 参数非法 | 空 `std::optional` | 立即回调 `InvalidArgument` |
+
+返回值用 `std::optional`，不占用任何具体编号作为无效标记——这样请求编号的位数与取值范围完全由业务决定。
 
 回调总共五种结果：成功、超时、发送失败、取消、入队被拒。**同一请求只会有其中一种。**
 
@@ -2425,6 +2433,7 @@ Io::Result LibhvPlugin::LibhvTransport::send(const cxx::byte_array &data)
 #include <atomic>
 #include <deque>
 #include <map>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -2449,7 +2458,7 @@ namespace Io
 
     struct RequestContext
     {
-        RequestId requestId{INVALID_REQUEST_ID};
+        RequestId requestId{};
         Id id{0};
         WireSeq wireSeq{0};
         int retryCount{0};
@@ -2476,7 +2485,7 @@ namespace Io
     {
         TimePoint deadline{};
         TimerKind kind{TimerKind::Total};
-        RequestId requestId{INVALID_REQUEST_ID};
+        RequestId requestId{};
         WireSeq wireSeq{0};
         uint32_t rounds{0};
         uint32_t generation{0};
@@ -2507,9 +2516,9 @@ class RequestEngine
 public:
     RequestEngine(const IoConfig &config, IoTransportSet *transportSet);
 
-    RequestId submit(Id id, const cxx::byte_array &data,
-                     const RequestOptions &options,
-                     const CompletionHandler &handler);
+    std::optional<RequestId> submit(Id id, const cxx::byte_array &data,
+                                    const RequestOptions &options,
+                                    const CompletionHandler &handler);
 
     void dispatch(TimePoint now);
     void handleData(const cxx::byte_array &data, TimePoint now);
@@ -2552,9 +2561,9 @@ private:
 ### 提交请求
 
 ```cpp
-RequestId Io::RequestEngine::submit(Id id, const cxx::byte_array &data,
-                                     const RequestOptions &options,
-                                     const CompletionHandler &handler)
+std::optional<RequestId> Io::RequestEngine::submit(Id id, const cxx::byte_array &data,
+                                                   const RequestOptions &options,
+                                                   const CompletionHandler &handler)
 {
     const TimePoint now = std::chrono::steady_clock::now();
 
@@ -2573,7 +2582,7 @@ RequestId Io::RequestEngine::submit(Id id, const cxx::byte_array &data,
     if (now + estimatedWait >= ctx.requestDeadline)
     {
         ctx.handler(ctx.requestId, Io::Result{Io::Status::Backpressure}, {});
-        return INVALID_REQUEST_ID;
+        return std::nullopt;
     }
 
     m_contexts.emplace(ctx.requestId, ctx);
@@ -2943,7 +2952,7 @@ private:
 
 ### 一个测试协议
 
-协议定为：4 字节大端序号 + 4 字节长度 + 载荷。
+协议定为：2 字节大端序号 + 4 字节长度 + 载荷。序号宽度与 `WireSeq = uint16_t` 一致。
 
 ### 序号编解码
 
@@ -2973,26 +2982,22 @@ namespace App
         bool encode(cxx::byte_array &data, Io::WireSeq seq) const override
         {
             cxx::byte_array header;
-            header.resize(4);
-            for (int i = 0; i < 4; ++i)
-            {
-                header[i] = static_cast<cxx::byte>((seq >> ((3 - i) * 8)) & 0xFF);
-            }
+            header.resize(2);
+            header[0] = static_cast<cxx::byte>((seq >> 8) & 0xFF);
+            header[1] = static_cast<cxx::byte>(seq & 0xFF);
             data.insert(data.begin(), header.begin(), header.end());
             return true;
         }
 
         bool decode(const cxx::byte_array &data, Io::WireSeq &seq) const override
         {
-            if (data.size() < 4)
+            if (data.size() < 2)
             {
                 return false;
             }
-            seq = 0;
-            for (int i = 0; i < 4; ++i)
-            {
-                seq = (seq << 8) | static_cast<Io::WireSeq>(data[i]);
-            }
+            seq = static_cast<Io::WireSeq>(
+                (static_cast<std::uint16_t>(data[0]) << 8) |
+                static_cast<std::uint16_t>(data[1]));
             return true;
         }
     };
@@ -3001,7 +3006,7 @@ namespace App
 #endif // APP_TESTCODEC_H
 ```
 
-`encode` 把 4 字节序号插到报文最前面。`decode` 从最前面读出 4 字节。
+`encode` 把 2 字节序号插到报文最前面，`decode` 从最前面读出 2 字节。这里序号占 2 字节，与 `WireSeq = uint16_t` 一致；换一种协议时改 `WireSeq` 的定义，同时改这里的读写字节数即可。
 
 ### 分帧器
 
@@ -3018,25 +3023,27 @@ public:
         consumed = 0;
         frames.clear();
 
+        constexpr std::size_t headerSize = 6;   // 2 字节序号 + 4 字节长度
+
         std::size_t offset = 0;
-        while (buffer.size() - offset >= 8)
+        while (buffer.size() - offset >= headerSize)
         {
-            // 前 4 字节是序号，跳过；后 4 字节是长度
+            // 前 2 字节是序号，跳过；后 4 字节是长度
             std::size_t length = 0;
             for (int i = 0; i < 4; ++i)
             {
-                length = (length << 8) | static_cast<std::size_t>(buffer[offset + 4 + i]);
+                length = (length << 8) | static_cast<std::size_t>(buffer[offset + 2 + i]);
             }
 
-            if (buffer.size() - offset - 8 < length)
+            if (buffer.size() - offset - headerSize < length)
             {
                 break;      // 半包，等下次
             }
 
-            cxx::byte_array frame(buffer.begin() + offset + 8,
-                                  buffer.begin() + offset + 8 + length);
+            cxx::byte_array frame(buffer.begin() + offset + headerSize,
+                                  buffer.begin() + offset + headerSize + length);
             frames.push_back(std::move(frame));
-            offset += 8 + length;
+            offset += headerSize + length;
         }
 
         consumed = offset;
@@ -3084,12 +3091,12 @@ int main()
     App::TestFramer framer;
 
     cxx::byte_array buffer;
-    // 帧1：序号 1，长度 3，载荷 "abc"
-    buffer.push_back(0); buffer.push_back(0); buffer.push_back(0); buffer.push_back(1);
+    // 帧1：序号 1（2 字节），长度 3（4 字节），载荷 "abc"
+    buffer.push_back(0); buffer.push_back(1);
     buffer.push_back(0); buffer.push_back(0); buffer.push_back(0); buffer.push_back(3);
     buffer.push_back('a'); buffer.push_back('b'); buffer.push_back('c');
-    // 帧2：序号 2，长度 2，载荷 "de"
-    buffer.push_back(0); buffer.push_back(0); buffer.push_back(0); buffer.push_back(2);
+    // 帧2：序号 2（2 字节），长度 2（4 字节），载荷 "de"
+    buffer.push_back(0); buffer.push_back(2);
     buffer.push_back(0); buffer.push_back(0); buffer.push_back(0); buffer.push_back(2);
     buffer.push_back('d'); buffer.push_back('e');
 
@@ -3098,13 +3105,13 @@ int main()
     framer.split(buffer, frames, consumed);
 
     assert(2 == frames.size());
-    assert(11 == consumed);              // 8+3 + 8+2
+    assert(9 == consumed);               // (2+4)+3 + (2+4)+2
     assert(3 == frames[0].size());
     assert(2 == frames[1].size());
 
     // 半包：只给帧1的头和一半载荷
     cxx::byte_array half;
-    half.push_back(0); half.push_back(0); half.push_back(0); half.push_back(1);
+    half.push_back(0); half.push_back(1);
     half.push_back(0); half.push_back(0); half.push_back(0); half.push_back(3);
     half.push_back('a');
 
@@ -4015,7 +4022,7 @@ struct TimerEntry
 {
     TimePoint deadline{};
     TimerKind kind{TimerKind::Total};
-    RequestId requestId{INVALID_REQUEST_ID};
+    RequestId requestId{};
     WireSeq wireSeq{0};
     uint32_t rounds{0};
     uint32_t generation{0};
