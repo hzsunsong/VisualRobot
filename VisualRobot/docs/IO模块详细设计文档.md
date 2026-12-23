@@ -66,7 +66,7 @@
 
 | 函数 | 可调用线程 |
 | --- | --- |
-| `IoLoop::request` / `sendOnly` / `cancel` / `onPush` | 任意线程（内部投递任务） |
+| `IoLoop::open` / `close` / `request` / `sendOnly` / `cancel` / `onPush` | 任意线程（内部投递任务） |
 | `IoLoop::initial` / `run` / `stop` / `cleanup` | 主线程 |
 | 钩子注册、能力注册 | `initial` 之后、`run` 之前，或核心线程内 |
 | 全部钩子方法 | 核心线程 |
@@ -529,7 +529,7 @@ frame = 从接收数据中切出的一帧
     视为非法帧，丢弃
 若 m_orders 中无 seq:
     // 迟到的应答（请求已完成）或非应答报文
-    若该通道有推送处理器: 交给推送路径
+    若 m_pushHandler 非空: 调 m_pushHandler(id, frame)
     否则: 丢弃
     return
 
@@ -682,22 +682,80 @@ post(task):
     m_cond.notify_one()
 ```
 
-### 7.4 接收数据的投递
+### 7.4 通道的打开与关闭
+
+**open(id, endpoint)**
+
+**职责**：按 `Io::Id` 打开一个通道；首次访问该编号时创建并缓存对应的 `IoTransport`。
+
+**参数**：`id` 通道编号，`endpoint` 连接端点。
+
+**返回**：`Io::Result`，打开失败时携带可区分的失败原因。
 
 **算法**：
 
 ```
-onData(data):            // 插件线程调用
+post 到核心线程执行：
+    transport = transportSet->transport(id)
+    若 transport 为空: return Result{Status::InvalidArgument}
+    transport->onData([this, id](const byte_array &data) {
+        this->onData(id, data)
+    })
+    result = transport->open(endpoint)
+    若 result 成功:
+        初始化该 id 的接收队列与背压状态
+    return result
+```
+
+**边界**：
+
+| 情况 | 处理 |
+| --- | --- |
+| 同一 `id` 重复打开 | 返回 `Busy`；已打开通道的状态不变 |
+| 端点类型与传输实现不匹配 | `transport->open` 返回 `InvalidArgument`，通道保持未打开 |
+| `id` 为 0 或传输对象创建失败 | 返回 `InvalidArgument` |
+| 同一上层对象打开多个 `id` | 各 `id` 独立创建 `IoTransport`，互不影响 |
+
+**close(id)**
+
+**职责**：关闭 `id` 对应的通道并释放该通道专属资源。
+
+**算法**：
+
+```
+post 到核心线程执行：
+    transport = transportSet->transport(id)
+    若 transport 为空: return Result{Status::InvalidArgument}
+    result = transport->close()
+    清除该 id 的接收队列与背压状态
+    清除该 id 的接收数据投递任务标记
+    return result
+```
+
+**边界**：
+
+| 情况 | 处理 |
+| --- | --- |
+| 通道未打开 | 返回 `Disconnected` |
+| 关闭时该通道仍有在途请求 | 已登记的请求按各自总预算走超时或发送失败路径，不因通道关闭而跳过回调 |
+| 关闭一个通道 | 其它 `id` 的 `IoTransport`、接收队列、背压状态与在途请求不受影响 |
+
+### 7.5 接收数据的投递
+
+**算法**：
+
+```
+onData(id, data):        // 插件线程调用，闭包捕获了 id
     拷贝 data
-    推入该通道的接收队列
+    推入 id 对应的接收队列
     若队列字节数 ≥ 高水位:
         调 flowControl.pause(id)
     批量投递任务到核心任务队列
 ```
 
-**设计要点**：插件线程不解析数据，只拷贝与投递。批量投递而非逐包投递，减少任务数量。
+**设计要点**：插件线程不解析数据，只拷贝与投递。批量投递而非逐包投递，减少任务数量。注册 `IoTransport::onData(DataHandler)` 时捕获 `id`，使插件线程无需感知通道归属，核心仍按 `Id` 区分数据。
 
-### 7.5 接收队列的取出
+### 7.6 接收队列的取出
 
 **算法**：
 
@@ -714,7 +772,7 @@ handleData(id):          // 核心线程
         调 flowControl.resume(id)
 ```
 
-### 7.6 停止
+### 7.7 停止
 
 **算法**：
 
@@ -725,7 +783,7 @@ stop():
     若线程可 join: join
 ```
 
-### 7.7 清理
+### 7.8 清理
 
 **算法**：
 
@@ -1161,3 +1219,12 @@ batchSize = max(1, ceil(活跃目标数 / slots))
 | 队列降到低水位 | 触发恢复读取 |
 | 队列溢出 | 丢弃最旧，保留最新 |
 | 背压机制停用 | 数据走原有直接投递路径 |
+
+### 14.7 多通道
+
+| 用例 | 期望 |
+| --- | --- |
+| 同一对象打开两个 `Io::Id` | 各自创建独立 `IoTransport`，请求按 `ctx.id` 路由到对应通道 |
+| 两个通道同时推送数据 | 推送回调分别携带各自的 `Io::Id`，数据不串扰 |
+| 关闭其中一个通道 | 其余通道的收发、背压、在途请求不受影响 |
+| 重复打开同一 `Io::Id` | 返回 `Busy`，原通道状态不变 |

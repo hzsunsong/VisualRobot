@@ -80,8 +80,11 @@
 | 能力版本类型 | 通信模块类型头文件 |
 | 能力描述类型 | 通信模块类型头文件 |
 | 时间点类型与时长类型 | 通信模块基础定义头文件 |
-| 通道标识类型与请求标识类型 | 通信模块基础定义头文件 |
+| 通道标识类型（`Io::Id`）与请求标识类型 | 通信模块基础定义头文件 |
+| 推送回调类型（`Io::PushHandler`） | 通信模块基础定义头文件 |
 | 连接端点类型及其子类 | 通信模块端点头文件 |
+
+设备模块统一引用 `Io::Id`，不在 `Device` 命名空间内重复定义通道标识类型。设备模块通过 `IoLoop::open(Io::Id, Endpoint)` 与 `IoLoop::close(Io::Id)` 管理通道，通过 `onPush(Io::PushHandler)` 接收携带 `Io::Id` 的推送数据。`Io::Id → 设备对象` 的归属映射由设备实现骨架维护，通信模块不感知设备对象。
 
 ### 2.3 实现约束
 
@@ -1155,20 +1158,22 @@ flowchart TD
 #include "device/device.h"
 #include "device/device_types.h"
 #include "io/endpoint.h"
+#include "io/ioloop.h"
 #include "io/io_types.h"
 
 namespace DeviceBase
 {
     /**
-     * @brief Provides common state, capability registry, and command routing.
+     * @brief Provides common state, capability registry, command routing, and channel ownership.
      */
     class BaseDevice : public Device::Device
     {
     public:
         DELETE_CLASS_DEFAULT_OPERATION_V(BaseDevice);
 
-        BaseDevice(const Device::DeviceId &deviceId)
+        BaseDevice(const Device::DeviceId &deviceId, Io::IoLoop *loop)
             : m_id{deviceId}
+            , m_loop{loop}
         {
         }
 
@@ -1211,11 +1216,28 @@ namespace DeviceBase
         Io::Result routeStandard(const Device::CommandId &command,
                                  cxx::byte_array &result);
 
+        /**
+         * @brief Opens a channel and binds Io::Id to this device object.
+         */
+        Io::Result openChannel(Io::Id channelId, const Io::Endpoint &endpoint);
+
+        /**
+         * @brief Closes a channel and removes its ownership binding.
+         */
+        Io::Result closeChannel(Io::Id channelId);
+
+        /**
+         * @brief Handles pushed bytes from the given channel.
+         */
+        void handlePush(Io::Id channelId, const cxx::byte_array &data);
+
     private:
         Device::DeviceId m_id;
         Device::DeviceState m_state{Device::DeviceState::Unknown};
         std::vector<Io::CapabilityInfo> m_capabilities;
         std::map<Device::Iid, Device::DeviceCapacity *> m_capabilityMap;
+        Io::IoLoop *m_loop{nullptr};
+        std::map<Io::Id, BaseDevice *> m_channelOwners;
     };
 } // namespace DeviceBase
 
@@ -1230,6 +1252,8 @@ namespace DeviceBase
 | `m_state` | 状态枚举 | 未知 | 本地缓存的基础状态 |
 | `m_capabilities` | 能力描述列表 | 空 | 对外暴露的能力清单 |
 | `m_capabilityMap` | 标识到能力指针的映射 | 空 | 能力查询的查找表 |
+| `m_loop` | `Io::IoLoop *` | 构造入参 | 通信模块主循环，借用 |
+| `m_channelOwners` | `std::map<Io::Id, BaseDevice *>` | 空 | 通道归属表，键为 `Io::Id`，值为所属设备对象 |
 
 ### 13.4 能力注册与查询
 
@@ -1256,12 +1280,69 @@ namespace DeviceBase
 
 **说明**：能力对象由设备实现持有，其生命周期与设备一致；能力表不负责释放能力对象。
 
-### 13.5 骨架不得承担的内容
+### 13.5 通道归属与事件分发
+
+一个设备可持有一个或多个 `Io::Id`。打开时逐一建立通道并登记归属，关闭时逐一释放：
+
+```cpp
+    Io::Result BaseDevice::openChannel(Io::Id channelId, const Io::Endpoint &endpoint)
+    {
+        if (nullptr == m_loop)
+        {
+            return Io::Result{Io::Status::InvalidArgument};
+        }
+
+        Io::Result result = m_loop->open(channelId, endpoint);
+        if (result)
+        {
+            m_channelOwners[channelId] = this;
+        }
+        return result;
+    }
+
+    Io::Result BaseDevice::closeChannel(Io::Id channelId)
+    {
+        m_channelOwners.erase(channelId);
+        if (nullptr == m_loop)
+        {
+            return Io::Result{Io::Status::InvalidArgument};
+        }
+        return m_loop->close(channelId);
+    }
+```
+
+推送回调携带 `Io::Id`，设备实现据此定位设备对象并解析事件：
+
+```cpp
+    // 归属表由设备集合维护，键为 Io::Id，值为设备对象
+    std::map<Io::Id, BaseDevice *> channelOwners;
+
+    loop.onPush([&channelOwners](Io::Id channelId, const cxx::byte_array &data) {
+        auto found = channelOwners.find(channelId);
+        if (channelOwners.end() == found)
+        {
+            return;
+        }
+        found->second->handlePush(channelId, data);
+    });
+```
+
+**边界**：
+
+| 情况 | 处理 |
+| --- | --- |
+| 设备打开失败 | 清除已分配的 `Io::Id` 与归属表项，设备保持未打开状态 |
+| 关闭一条通道 | 只移除该 `Io::Id` 的表项，其它通道不受影响 |
+| 推送的 `Io::Id` 不在归属表 | 丢弃该推送，不交给任何设备对象 |
+| 多通道设备 | 控制通道与数据通道各自分配 `Io::Id`，各自登记归属，按 `Io::Id` 分别解析 |
+
+### 13.6 骨架不得承担的内容
 
 | 内容 | 原因 |
 | --- | --- |
 | 厂商协议解析 | 属于具体设备差异 |
 | 字节收发 | 属于通信模块职责 |
+| 通信模块内部调度 | 属于通信模块职责，由 `Io::IoLoop` 承担 |
 | 设备特有命令 | 属于具体设备差异 |
 | 界面呈现 | 不属于设备层职责 |
 
@@ -1524,6 +1605,8 @@ namespace Xxx
 | 退订后再投递 | 已退订者不再收到事件 |
 | 回调中退订 | 当前投递不受影响，后续不再投递 |
 | 序号连续性 | 序号单调递增 |
+| 推送携带 `Io::Id` | 按归属表定位到对应设备对象后再解析事件 |
+| 多通道设备推送 | 不同 `Io::Id` 的上报分别交给各自设备对象，不串扰 |
 
 ### 17.6 固件升级
 

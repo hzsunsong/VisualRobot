@@ -46,6 +46,7 @@
 - [第 23 章 令牌桶](#第-23-章-令牌桶)
 - [第 24 章 待发调度](#第-24-章-待发调度)
 - [第 25 章 接收背压](#第-25-章-接收背压)
+- [第 26 章 一个设备多个通道](#第-26-章-一个设备多个通道)
 
 **附录**
 
@@ -513,7 +514,7 @@ namespace Io
     // 示例：线上序号按既有协议为 2 字节，定义为 uint16_t。
     using Id = std::uint64_t;         // 通道编号
     using RequestId = std::uint64_t;  // 请求编号
-    using WireSeq = std::uint16_t;      // 线上序号
+    using WireSeq = std::uint16_t;    // 线上序号
 
     using Duration = std::chrono::milliseconds;
     using TimePoint = std::chrono::steady_clock::time_point;
@@ -521,6 +522,7 @@ namespace Io
 
     using CompletionHandler = std::function<void(RequestId, const Result &, const cxx::byte_array &)>;
     using DataHandler = std::function<void(const cxx::byte_array &)>;
+    using PushHandler = std::function<void(Id, const cxx::byte_array &)>;
 
     static constexpr auto IO_PLUGIN_VERSION{1};
     static constexpr auto IO_PLUGIN_LOWEST_VERSION{0};
@@ -1229,6 +1231,7 @@ int main()
 
 #include "cxx/cxx_def.h"
 #include "io/dataframer.h"
+#include "io/endpoint.h"
 #include "io/io_def.h"
 #include "io/iofilter.h"
 #include "io/ioflowcontrol.h"
@@ -1257,11 +1260,13 @@ namespace Io
         virtual IoCapability *queryInterface(const Iid &iid) = 0;
         virtual const IoCapability *queryInterface(const Iid &iid) const = 0;
 
+        virtual Io::Result open(Id id, const Endpoint &endpoint) = 0;
+        virtual Io::Result close(Id id) = 0;
         virtual std::optional<RequestId> request(Id id, const cxx::byte_array &data,
                                                  const RequestOptions &options,
                                                  const CompletionHandler &handler) = 0;
         virtual void sendOnly(Id id, const cxx::byte_array &data) = 0;
-        virtual void onPush(const DataHandler &handler) = 0;
+        virtual void onPush(const PushHandler &handler) = 0;
         virtual void cancel(RequestId requestId) = 0;
 
         virtual void run() = 0;
@@ -1288,7 +1293,7 @@ namespace Io
 | 初始化 | `initial` | 先配置，后启用 |
 | 钩子注册 | 6 个 `add*` | 核心主动调用扩展 |
 | 能力注册 | `addCapability`、`removeCapability`、`queryInterface` | 调用方主动调用扩展 |
-| 业务操作 | `request`、`sendOnly`、`onPush`、`cancel` | 三种场景 + 取消 |
+| 业务操作 | `open`、`close`、`request`、`sendOnly`、`onPush`、`cancel` | 通道生命周期 + 三种场景 + 取消 |
 | 运行控制 | `run`、`stop`、`isRunning` | 生命周期 |
 | 清理 | `cleanup` | 最后释放 |
 
@@ -2521,7 +2526,7 @@ public:
                                     const CompletionHandler &handler);
 
     void dispatch(TimePoint now);
-    void handleData(const cxx::byte_array &data, TimePoint now);
+    void handleData(Id id, const cxx::byte_array &data, TimePoint now);
     void cancel(RequestId requestId);
     void onTimeout(const TimerEntry &entry, TimePoint now);
 
@@ -2548,7 +2553,7 @@ private:
     const DataFramer *m_framer{nullptr};
     std::vector<IoFilter *> m_filters;
     std::vector<IoObserver *> m_observers;
-    DataHandler m_pushHandler;
+    PushHandler m_pushHandler;
 
     std::deque<Duration> m_rttSamples;
 };
@@ -2672,7 +2677,7 @@ void Io::RequestEngine::dispatch(TimePoint now)
 ### 匹配应答
 
 ```cpp
-void Io::RequestEngine::handleData(const cxx::byte_array &data, TimePoint now)
+void Io::RequestEngine::handleData(Id id, const cxx::byte_array &data, TimePoint now)
 {
     WireSeq seq{0};
     if (m_codec && !m_codec->decode(data, seq))
@@ -2686,7 +2691,7 @@ void Io::RequestEngine::handleData(const cxx::byte_array &data, TimePoint now)
         // 迟到的应答，或者根本不是应答
         if (m_pushHandler)
         {
-            m_pushHandler(data);
+            m_pushHandler(id, data);
         }
         return;
     }
@@ -4469,6 +4474,122 @@ void Io::IoLoopImpl::onData(Io::Id id, const cxx::byte_array &data)
 
 ---
 
+## 第 26 章 一个设备多个通道
+
+### 从一根线到多根线
+
+设备与通信通道不是一一绑定的。想象一台工业控制器：
+
+- 一条**长连接**始终连着，用来发控制指令、收状态上报，报文小、要求低延迟；
+- 一条**短连接**只在需要时建立，用来传几 MB 的固件或日志，报文大、允许慢一些。
+
+一根线不够用，就给这个设备配两根线。在代码里，一根线就是一个 `Io::Id` 对应的 `IoTransport`。
+
+### 一个编号一根线
+
+`IoTransportSet::transport(Io::Id)` 按编号懒创建并缓存一个 `IoTransport`。分配两个 `Io::Id`，就得到两条互不干扰的通道：
+
+```mermaid
+flowchart LR
+    DEV["设备对象"] --> ID1["Io::Id = 1<br/>控制通道"]
+    DEV --> ID2["Io::Id = 2<br/>数据通道"]
+    ID1 --> T1["IoTransport 实例 1<br/>长连接"]
+    ID2 --> T2["IoTransport 实例 2<br/>短连接"]
+    T1 --> L1["独立接收缓冲<br/>独立背压"]
+    T2 --> L2["独立接收缓冲<br/>独立背压"]
+```
+
+设备对象与 `Io::Id` 的归属关系由**业务层**维护。IO 核心只认识 `Io::Id`，不认识设备对象——这是行业无关原则的要求：核心只处理字节，不认识任何上层对象。
+
+### 哪些按编号独立，哪些全局共用
+
+| 类别 | 内容 |
+| --- | --- |
+| 按 `Io::Id` 独立持有 | `IoTransport` 实例、接收缓冲与接收队列、背压暂停/恢复 |
+| 全局一套，按 `Io::Id` / `Io::WireSeq` 区分归属 | 在途窗口与待发队列、时间轮、序号映射表、超时与重传、速率统计、心跳目标列表 |
+
+用快递站类比：每个通道有自己的收件箱（接收缓冲）和门禁开关（背压），但全站共用一批货车（在途窗口）、一张派车单（待发队列）和一张总登记表（序号映射表）。货车按收货地址（`Io::Id`）送到对应收件箱，总登记表按快递单号（`Io::WireSeq`）找到对应订单。
+
+所以两条通道不会串线，靠的是三条规则：
+
+1. 发送时按请求上下文的 `id` 取对应的 `IoTransport`；
+2. 接收时按 `id` 入对应的接收队列；
+3. 全局唯一的 `Io::WireSeq` 保证应答匹配回正确请求。
+
+核心不需要为"一个设备多通道"增加任何特殊机制。
+
+### 推送数据怎么找到设备
+
+请求-应答不需要归属映射——发起 `request(id, ...)` 时，调用方传入的完成回调已经捕获了设备对象。
+
+**主动上报**不一样。对端随时可能推来数据，业务层必须知道它属于哪个设备。解决办法是推送回调携带 `Io::Id`：
+
+```cpp
+using PushHandler = std::function<void(Id, const cxx::byte_array &)>;
+```
+
+业务层用 `Io::Id` 查自己的归属表，找到设备对象：
+
+```cpp
+// 业务层：维护 Io::Id → 设备对象 的归属关系
+std::map<Io::Id, Device *> idToDevice;
+
+loop.onPush([&idToDevice](Io::Id id, const cxx::byte_array &data) {
+    auto iter = idToDevice.find(id);
+    if (idToDevice.end() == iter)
+    {
+        return;
+    }
+    iter->second->handlePush(data);
+});
+```
+
+插件层的 `IoTransport::onData(DataHandler)` 签名不变，不带 `Id`。核心在注册 `onData` 时把 `Id` 捕获进闭包：
+
+```cpp
+void Io::IoLoopImpl::open(Id id, const Endpoint &endpoint)
+{
+    auto *transport = m_transportSet->transport(id);
+    transport->onData([this, id](const cxx::byte_array &data) {
+        this->onData(id, data);
+    });
+    transport->open(endpoint);
+}
+```
+
+插件线程只管把字节交回核心，核心负责把 `Id` 贴回去。这样插件契约保持简洁，推送归属也清清楚楚。
+
+### 打开与关闭通道
+
+`IoLoop` 提供 `open(Id, Endpoint)` 与 `close(Id)`，控制每条通道的生命周期：
+
+```cpp
+// 设备打开：分配两个通道编号
+const Io::Id controlId = 1;
+const Io::Id dataId = 2;
+
+loop.open(controlId, Io::WebSocketEndpoint{"127.0.0.1", 8888, "/ctrl", false});
+loop.open(dataId, Io::WebSocketEndpoint{"127.0.0.1", 8888, "/data", false});
+
+idToDevice[controlId] = device;
+idToDevice[dataId] = device;
+
+// 大数据传完，关闭短连接，控制通道不受影响
+loop.close(dataId);
+idToDevice.erase(dataId);
+```
+
+关闭一个通道只清除它的 `IoTransport`、接收缓冲与背压状态，其它通道照常工作。
+
+### 本章小结
+
+- 一个 `Io::Id` 对应一个 `IoTransport`；一个设备可持有多个 `Io::Id`，分别用于长连接与短连接。
+- `Io::Id → 设备对象` 的归属由业务层维护，核心不认识设备对象。
+- 按 `Io::Id` 独立的是通道实例、接收缓冲与背压；窗口、时间轮、序号表、统计是全局一套，靠 `Io::Id` 与 `Io::WireSeq` 区分归属。
+- 推送回调携带 `Io::Id`，业务层据此定位设备对象。
+
+---
+
 # 附录 A 常见问题
 
 ### Q1：为什么核心是单线程？多线程不是更快吗？
@@ -4520,6 +4641,10 @@ void Io::IoLoopImpl::onData(Io::Id id, const cxx::byte_array &data)
 1. 请求终结时 `generation` 加一，使时间轮里的旧条目失效；
 2. 映射表按 `requestId` 批量清理，迟到应答查不到对应关系；
 3. `finish()` 是唯一的终结入口，业务回调只在 `finish()` 里发出。
+
+### Q12：一个设备能否持有多个通道？
+
+可以。一个设备分配多个 `Io::Id`，每个对应一个独立的 `IoTransport`，例如长连接承载控制指令、短连接承载大数据。`Io::Id → 设备对象` 的归属由业务层维护，推送回调携带 `Io::Id` 供业务层定位设备。详见第 26 章。
 
 ---
 
@@ -4574,6 +4699,7 @@ void Io::IoLoopImpl::onData(Io::Id id, const cxx::byte_array &data)
 第 12-16 章  让数据流动：公共基类、核心线程、注册、加载插件、WebSocket 收发
 第 17-21 章  完整功能：请求引擎、解包、心跳、限流统计、过滤器
 第 22-25 章  吃透难点：时间轮、令牌桶、调度、接收背压
+第 26 章     一个设备多个通道：归属映射、推送带 Id、通道开闭
 ```
 
 写代码时拿不准某个设计，回到对应的章节，那里有比喻、有图、有完整的算法描述。

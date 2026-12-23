@@ -134,7 +134,7 @@ namespace Io
     // 示例：线上序号按既有协议为 2 字节，定义为 uint16_t。
     using Id = std::uint64_t;         // 通道编号
     using RequestId = std::uint64_t;  // 请求编号
-    using WireSeq = std::uint16_t;      // 线上序号
+    using WireSeq = std::uint16_t;    // 线上序号
 
     using Duration = std::chrono::milliseconds;
     using TimePoint = std::chrono::steady_clock::time_point;
@@ -142,6 +142,7 @@ namespace Io
 
     using CompletionHandler = std::function<void(RequestId, const Result &, const cxx::byte_array &)>;
     using DataHandler = std::function<void(const cxx::byte_array &)>;
+    using PushHandler = std::function<void(Id, const cxx::byte_array &)>;
 
     static constexpr auto IO_PLUGIN_VERSION{1};
     static constexpr auto IO_PLUGIN_LOWEST_VERSION{0};
@@ -434,6 +435,10 @@ namespace Io
 ```cpp
 #include <optional>
 
+#include "io/endpoint.h"
+#include "io/io_def.h"
+#include "io/io_types.h"
+
 namespace Io
 {
     class IoLoop
@@ -458,12 +463,14 @@ namespace Io
         virtual IoCapability *queryInterface(const Iid &iid) = 0;
         virtual const IoCapability *queryInterface(const Iid &iid) const = 0;
 
-        // 业务操作：三种场景
+        // 业务操作：通道生命周期与三种通信场景
+        virtual Io::Result open(Id id, const Endpoint &endpoint) = 0;
+        virtual Io::Result close(Id id) = 0;
         virtual std::optional<RequestId> request(Id id, const cxx::byte_array &data,
                                                  const RequestOptions &options,
                                                  const CompletionHandler &handler) = 0;
         virtual void sendOnly(Id id, const cxx::byte_array &data) = 0;
-        virtual void onPush(const DataHandler &handler) = 0;
+        virtual void onPush(const PushHandler &handler) = 0;
         virtual void cancel(RequestId requestId) = 0;
 
         // 运行控制
@@ -493,8 +500,13 @@ namespace Io
 | `codec` / `framer` | `const` 指针 | 两者方法均为 `const`，核心只读调用 |
 | `flowControl` | 非 const 指针 | 插件在 `pause`/`resume` 中修改连接状态 |
 | `capability` | 非 const 指针 | 能力对象需经非 const 的 `queryInterface` 取回 |
+| `endpoint` | `const Endpoint &` | 只读 |
+
+`open(id, endpoint)` 按 `Id` 定位传输对象并打开通道，返回 `Io::Result`；`close(id)` 关闭该通道并返回 `Io::Result`。一个 `Id` 对应一个独立的 `IoTransport`，同一上层对象可持有多个 `Id`。
 
 `request()` 返回值约定：入队成功返回包含有效 `requestId` 的 `std::optional`；入队被准入检查拒绝时，立即通过 `handler` 回调 `Backpressure`，返回空值。返回值不占用任何具体编号作为无效标记。
+
+`onPush(PushHandler)` 注册的回调携带 `Id` 与数据字节。核心在注册 `IoTransport::onData(DataHandler)` 时捕获所属 `Id`，收到推送后调用 `PushHandler(id, data)`。`DataHandler` 保持原签名，供插件层使用。
 
 ### 4.6 插件契约
 
@@ -719,7 +731,7 @@ private:
 | `m_flowControl` | `IoFlowControl *` | 背压控制器 |
 | `m_capabilities` | `std::map<Iid, IoCapability *>` | 能力表 |
 | `m_nextRequestId` / `m_nextWireSeq` | `std::atomic<RequestId>` / `std::atomic<WireSeq>` | 编号生成器 |
-| `m_pushHandler` | `DataHandler` | 推送回调 |
+| `m_pushHandler` | `PushHandler` | 推送回调，携带 `Id` 与数据 |
 | `m_rttSamples` | `std::deque<Duration>` | 最近的 RTT 采样，用于估算排出速率 |
 
 ---
@@ -933,7 +945,7 @@ flowchart TD
     L --> M["codec.decode 提取序号"]
     M --> N{"查 orders"}
     N -- 命中 --> O["完成请求，回调成功"]
-    N -- 未命中 --> P["当作推送数据，回调 onPush"]
+    N -- 未命中 --> P["当作推送数据，回调 onPush(id, data)"]
     O --> Q{"队列 ≤ 低水位?"}
     P --> Q
     Q -- 是 --> R["调 resume(id) 恢复读取"]
@@ -970,6 +982,21 @@ flowchart TD
     H -- 是 --> J["加入插件表"]
 ```
 
+### 8.6 通道打开与关闭流程
+
+```mermaid
+flowchart TD
+    A["open(id, endpoint)"] --> B["transportSet->transport(id)<br/>按 Id 懒创建并缓存"]
+    B --> C["transport->open(endpoint)"]
+    C --> D{"打开成功?"}
+    D -- 是 --> E["注册 onData 回调<br/>捕获 id，转调 PushHandler(id, data)"]
+    D -- 否 --> F["返回失败 Result"]
+
+    G["close(id)"] --> H["transportSet->transport(id)"]
+    H --> I["transport->close()"]
+    I --> J["释放该通道的接收队列与背压状态<br/>其它通道不受影响"]
+```
+
 ---
 
 ## 9. 状态与生命周期
@@ -1000,11 +1027,13 @@ stateDiagram-v2
 ```mermaid
 stateDiagram-v2
     [*] --> Closed: 首次访问
-    Closed --> Open: open() 成功
-    Open --> Closed: close() 成功
+    Closed --> Open: IoLoop::open(id, endpoint) 成功
+    Open --> Closed: IoLoop::close(id) 成功
     Open --> Open: send() 成功
     Open --> Closed: send() 失败（连接已断）
 ```
+
+每个 `Io::Id` 独立维护上述通道状态。同一上层对象持有多个 `Io::Id` 时，各通道状态互不关联，关闭其中一个不影响其它通道。
 
 ### 9.3 核心生命周期
 
