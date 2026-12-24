@@ -1,6 +1,5 @@
 # Device 模块详细设计说明书
 
-> 项目：VisualRobot
 > 文档类型：软件详细设计说明书（LLD）
 > 读者：编码人员、代码评审人员、测试工程师
 
@@ -16,16 +15,13 @@
 6. 能力基类（devicecapacity.h）
 7. 设备核心契约（device.h）
 8. 设备集合（deviceset.h）
-9. 事件订阅能力（ievent_source.h）
-10. 固件升级能力（ifirmware_updatable.h）
-11. 诊断能力（idiagnosable.h）
-12. 插件契约与装载（ideviceplugin.h、pluginhost.h）
-13. 设备实现骨架（basedevice.h）
-14. 设备插件开发模板
-15. 线程模型与并发约定
-16. 编码规范落地约定
-17. 单元测试要点
-18. 附录
+9. 插件契约与装载（ideviceplugin.h、pluginhost.h）
+10. 设备实现骨架（basedevice.h）
+11. 设备插件开发模板
+12. 线程模型与并发约定
+13. 编码规范落地约定
+14. 单元测试要点
+15. 附录
 
 ---
 
@@ -51,9 +47,9 @@
 
 | 读者 | 建议阅读 |
 | --- | --- |
-| 编码人员 | 第 3 ~ 14 章 |
-| 代码评审人员 | 第 4 ~ 13 章，第 15、16 章 |
-| 测试工程师 | 第 7 章、第 17 章 |
+| 编码人员 | 第 3 ~ 11 章 |
+| 代码评审人员 | 第 4 ~ 10 章，第 12、13 章 |
+| 测试工程师 | 第 7 章、第 14 章 |
 
 ---
 
@@ -105,16 +101,13 @@
 ### 3.1 设备模块目录
 
 ```
-VisualRobot/Device/
+Device/Device/
 ├── include/Device/
 │   ├── device_def.h                    基础定义
 │   ├── device_types.h                  数据类型
 │   ├── devicecapacity.h                能力基类
 │   ├── device.h                        设备核心契约
 │   ├── deviceset.h                     设备集合
-│   ├── ievent_source.h                 事件订阅能力
-│   ├── ifirmware_updatable.h           固件升级能力
-│   ├── idiagnosable.h                  诊断能力
 │   ├── ideviceplugin.h                 插件契约
 │   └── pluginhost.h                    插件装载
 └── src/Device/
@@ -124,7 +117,7 @@ VisualRobot/Device/
 ### 3.2 设备基类库目录
 
 ```
-VisualRobot/DeviceBase/
+Device/DeviceBase/
 ├── include/DeviceBase/
 │   └── basedevice.h                    设备实现骨架
 └── src/DeviceBase/
@@ -140,9 +133,6 @@ VisualRobot/DeviceBase/
 | `devicecapacity.h` | 能力基类 | 是 |
 | `device.h` | 设备核心契约、能力查询助手 | 是 |
 | `deviceset.h` | 设备集合接口 | 是 |
-| `ievent_source.h` | 事件能力 | 是 |
-| `ifirmware_updatable.h` | 升级能力 | 是 |
-| `idiagnosable.h` | 诊断能力 | 是 |
 | `ideviceplugin.h` | 插件契约 | 是 |
 | `pluginhost.h` | 插件装载 | 否 |
 | `basedevice.h` | 设备骨架 | 否 |
@@ -177,7 +167,7 @@ VisualRobot/DeviceBase/
 #endif // DEVICE_DEVICE_DEF_H
 ```
 
-包含顺序遵循规范：标准库 → 项目其他头文件。禁止使用 `#pragma once`。
+包含顺序遵循规范：标准库 → 其他头文件。禁止使用 `#pragma once`。
 
 ### 4.3 类型别名
 
@@ -441,7 +431,7 @@ VisualRobot/DeviceBase/
 | 成员 | 说明 |
 | --- | --- |
 | `id` | 宿主侧逻辑标识，进程内唯一 |
-| `displayName` | 界面展示名称，由配置提供 |
+| `displayName` | 界面展示名称，由设备上报；设备不上报时使用默认名称 |
 
 ---
 
@@ -477,7 +467,7 @@ namespace Device
 
 | 要点 | 说明 |
 | --- | --- |
-| 虚析构 | 通过项目统一宏表达，保证经基类指针删除安全 |
+| 虚析构 | 通过统一宏表达，保证经基类指针删除安全 |
 | 禁用拷贝与移动 | 能力对象含运行状态，复制会导致状态分裂 |
 | 单一职责 | 本类只承担"能力共同父类型"角色，不含任何操作 |
 
@@ -687,305 +677,9 @@ namespace Device
 
 ---
 
-## 9. 事件订阅能力（ievent_source.h）
+## 9. 插件契约与装载
 
-### 9.1 数据结构
-
-```cpp
-    using SubscriptionId = uint64_t;
-
-    /**
-     * @brief One device event.
-     */
-    struct Event
-    {
-        std::string topic;
-        cxx::byte_array payload;
-        uint64_t sequence{};
-        Io::TimePoint timestamp{};
-    };
-
-    using EventCallback = std::function<void(const Event &event)>;
-```
-
-| 成员 | 说明 |
-| --- | --- |
-| `topic` | 事件主题，如 `firmware.progress`、`state.changed` |
-| `payload` | 按主题约定序列化的数据字节 |
-| `sequence` | 单调递增序号，从 1 开始 |
-| `timestamp` | 事件产生时刻，使用稳定时钟 |
-
-### 9.2 接口定义
-
-```cpp
-    /**
-     * @brief Event subscription capacity.
-     */
-    class IEventSource : public DeviceCapacity
-    {
-    public:
-        DELETE_CLASS_DEFAULT_OPERATION_V(IEventSource);
-
-        static constexpr auto IID{"11111111-2222-3333-4444-555555555555"_iid};
-        static constexpr Io::Version CURRENT_VERSION{1, 0, 0, 0};
-
-        virtual SubscriptionId subscribe(const std::string &topicFilter,
-                                         EventCallback callback) = 0;
-
-        virtual Io::Result unsubscribe(SubscriptionId subscriptionId) = 0;
-    };
-```
-
-### 9.3 方法设计表
-
-| 方法 | 参数 | 返回 | 前置条件 | 后置条件 | 并发安全性 |
-| --- | --- | --- | --- | --- | --- |
-| `subscribe` | 主题过滤串、回调 | 订阅标识 | 回调非空 | 成功后事件将投递给该回调 | 线程安全 |
-| `unsubscribe` | 订阅标识 | 结果 | 无 | 标识不存在时返回 `InvalidArgument`；成功后不再投递 | 线程安全 |
-
-### 9.4 主题匹配算法
-
-```cpp
-    /**
-     * @brief Checks whether a topic matches a subscription filter.
-     * @param[in] filter The subscription filter; a trailing '*' matches any suffix.
-     * @param[in] topic The event topic.
-     * @return True when the topic matches the filter.
-     */
-    inline bool matchesTopic(const std::string &filter, const std::string &topic)
-    {
-        if (!filter.empty() && '*' == filter.back())
-        {
-            const auto prefix{filter.substr(0, filter.size() - 1)};
-            return 0 == topic.compare(0, prefix.size(), prefix);
-        }
-
-        return filter == topic;
-    }
-```
-
-**匹配规则**
-
-| 过滤串 | 匹配范围 |
-| --- | --- |
-| `firmware.progress` | 仅该主题 |
-| `firmware.*` | 以 `firmware.` 开头的主题 |
-| `*` | 全部主题 |
-
-**前缀匹配的实现要点**：`compare` 的第三参数为前缀长度，若主题长度小于前缀长度则比较失败，不会越界。
-
-### 9.5 订阅表实现约定
-
-设备实现内部维护订阅表，结构为：订阅标识到「主题过滤串 + 回调」的记录。
-
-| 操作 | 处理 |
-| --- | --- |
-| 订阅 | 加锁；分配递增的订阅标识；插入记录；解锁 |
-| 退订 | 加锁；查找并移除；解锁 |
-| 投递 | 加锁复制匹配记录到临时列表；解锁；在分发线程中依次调用各记录的回调 |
-
-**回调串行调用的语义**：各订阅回调在同一分发线程中依次调用，因此单个订阅方处理缓慢会延迟其后订阅回调的执行，但不会阻塞设备侧的字节接收处理。
-
-**回调中退订的处理**：投递时先复制记录列表再遍历，回调中退订只影响下一次投递，当前投递不受影响。
-
-**回调异常处理**：回调内部抛出的异常必须在投递点捕获并记录日志，不得传播到通信模块的处理线程。
-
----
-
-## 10. 固件升级能力（ifirmware_updatable.h）
-
-### 10.1 阶段枚举与组件结构
-
-```cpp
-    enum class FirmwareState : uint32_t
-    {
-        Idle,
-        Downloading,
-        Ready,
-        Installing,
-        Verifying,
-        Rebooting,
-        Completed,
-        Failed
-    };
-
-    /**
-     * @brief One updatable firmware component.
-     */
-    struct FirmwareComponent
-    {
-        std::string id;
-        std::string currentVersion;
-        std::string pendingVersion;
-        std::string fallbackVersion;
-        FirmwareState state{FirmwareState::Idle};
-    };
-```
-
-| 成员 | 说明 |
-| --- | --- |
-| `id` | 组件标识，同一设备内唯一 |
-| `currentVersion` | 当前运行版本 |
-| `pendingVersion` | 待升级版本 |
-| `fallbackVersion` | 可回退版本；不支持回退时为空串 |
-| `state` | 该组件当前阶段，初值为空闲 |
-
-### 10.2 接口定义
-
-```cpp
-    /**
-     * @brief Firmware update capacity.
-     */
-    class IFirmwareUpdatable : public DeviceCapacity
-    {
-    public:
-        DELETE_CLASS_DEFAULT_OPERATION_V(IFirmwareUpdatable);
-
-        static constexpr auto IID{"22222222-3333-4444-5555-666666666666"_iid};
-        static constexpr Io::Version CURRENT_VERSION{1, 0, 0, 0};
-
-        virtual Io::Result listComponents(std::vector<FirmwareComponent> &components) = 0;
-
-        virtual Io::Result transfer(const std::string &componentId,
-                                    const cxx::byte_array &image,
-                                    IoCallback progress) = 0;
-
-        virtual Io::Result install(const std::string &componentId, uint32_t options) = 0;
-
-        virtual Io::Result confirm(const std::string &componentId) = 0;
-
-        virtual Io::Result rollback(const std::string &componentId) = 0;
-
-        virtual Io::Result cancel(const std::string &componentId) = 0;
-    };
-```
-
-### 10.3 安装选项
-
-以位标志表达安装策略：
-
-| 位 | 名称 | 含义 |
-| --- | --- | --- |
-| 0 | 直接装载 | 传输过程中即完成安装 |
-| 1 | 缓存装载 | 传输与安装分离，传输完成后另行安装 |
-| 2 | 分区切换装载 | 写入备用分区，重启后切换 |
-
-**扩展规则**：新增策略只追加位标志，不改变已有位含义。
-
-### 10.4 方法设计表
-
-| 方法 | 前置条件 | 后置条件 | 说明 |
-| --- | --- | --- | --- |
-| `listComponents` | 无 | 出参含全部可升级组件 | 组件当前版本与身份命令的固件版本来自同一数据源 |
-| `transfer` | 组件存在；阶段为空闲或下载中 | 成功后阶段为就绪 | 进度经回调上报 |
-| `install` | 组件存在；阶段为就绪 | 成功后进入校验阶段 | 按选项执行装载策略 |
-| `confirm` | 组件存在；阶段为重启中或已完成 | 成功后阶段为完成 | 分区切换装载时确认结果 |
-| `rollback` | 组件存在；阶段为完成或失败 | 成功后阶段为空闲 | 回退到可回退版本 |
-| `cancel` | 组件存在；阶段为下载中或就绪 | 成功后阶段为空闲 | 中止当前升级 |
-
-### 10.5 阶段迁移约束
-
-```mermaid
-stateDiagram-v2
-    [*] --> Idle
-    Idle --> Downloading: transfer
-    Downloading --> Ready: transfer 完成
-    Downloading --> Failed: 传输失败
-    Ready --> Installing: install
-    Ready --> Idle: cancel
-    Installing --> Verifying: 安装完成
-    Installing --> Failed: 安装失败
-    Verifying --> Rebooting: 校验通过需重启
-    Verifying --> Completed: 校验通过无需重启
-    Verifying --> Failed: 校验失败
-    Rebooting --> Completed: confirm
-    Rebooting --> Failed: 确认超时
-    Completed --> Idle: rollback
-    Failed --> Idle: rollback
-```
-
-**非法迁移的处理**：返回 `InvalidArgument`，并记录当前阶段与目标操作。
-
-### 10.6 进度上报
-
-进度通过两条途径上报，调用方任选其一或并用：
-
-| 途径 | 内容 | 适用场景 |
-| --- | --- | --- |
-| 传输回调 | 回调参数携带结果与进度数据字节 | 单点关注传输进度 |
-| 事件订阅 | 主题 `firmware.progress`，载荷为进度数据字节 | 多方关注、跨界面显示 |
-
-两条途径的数据格式必须一致。
-
----
-
-## 11. 诊断能力（idiagnosable.h）
-
-```cpp
-/**
- * @file idiagnosable.h
- * @brief Declares the diagnostic capacity.
- */
-
-#ifndef DEVICE_IDIAGNOSABLE_H
-#define DEVICE_IDIAGNOSABLE_H
-
-#include <cstdint>
-#include <vector>
-#include "cxx/byte_stream.h"
-#include "cxx/cxx_def.h"
-#include "device/devicecapacity.h"
-#include "device/device_def.h"
-#include "io/io_types.h"
-
-namespace Device
-{
-    /**
-     * @brief Diagnostic capacity.
-     */
-    class IDiagnosable : public DeviceCapacity
-    {
-    public:
-        DELETE_CLASS_DEFAULT_OPERATION_V(IDiagnosable);
-
-        static constexpr auto IID{"33333333-4444-5555-6666-777777777777"_iid};
-        static constexpr Io::Version CURRENT_VERSION{1, 0, 0, 0};
-
-        virtual Io::Result selfTest(uint32_t depth, cxx::byte_array &report) = 0;
-
-        virtual Io::Result readLog(Io::TimePoint since, std::vector<cxx::byte_array> &entries) = 0;
-    };
-} // namespace Device
-
-#endif // DEVICE_IDIAGNOSABLE_H
-```
-
-### 11.1 方法设计表
-
-| 方法 | 参数 | 返回 | 前置条件 | 后置条件 |
-| --- | --- | --- | --- | --- |
-| `selfTest` | 深度，出参报告字节 | 结果 | 设备已打开 | 成功时出参含按深度裁剪的自检结果 |
-| `readLog` | 时间点，出参条目列表 | 结果 | 设备已打开 | 成功时出参含该时间点之后的全部日志条目 |
-
-### 11.2 实现约定
-
-**`selfTest`**
-
-- 深度值越大检查项越全；具体档位由插件定义并在随附说明中列出。
-- 报告按协议约定序列化，调用方负责解析。
-- 自检耗时较长时，插件应把自检实现为一条异步命令，通过命令通道执行，并在完成后通过事件上报结果；能力接口用于承载同步的自检入口。
-
-**`readLog`**
-
-- 仅返回时间戳晚于给定时间点的条目。
-- 条目按时间升序排列。
-- 单次返回条数与单条长度受设备能力限制，超限时按设备返回的实际条数给出。
-
----
-
-## 12. 插件契约与装载
-
-### 12.1 插件契约（ideviceplugin.h）
+### 9.1 插件契约（ideviceplugin.h）
 
 ```cpp
 /**
@@ -1023,7 +717,7 @@ namespace Device
 #endif // DEVICE_IDEVICEPLUGIN_H
 ```
 
-### 12.2 插件方法设计表
+### 9.2 插件方法设计表
 
 | 方法 | 返回 | 说明 |
 | --- | --- | --- |
@@ -1032,7 +726,7 @@ namespace Device
 | `deviceSet` | 设备集合指针 | 提供本插件的设备集合；由插件持有其生命周期 |
 | `cleanup` | 结果 | 清理；调用时设备均已关闭 |
 
-### 12.3 插件装载（pluginhost.h）
+### 9.3 插件装载（pluginhost.h）
 
 ```cpp
 /**
@@ -1095,7 +789,7 @@ namespace Device
 #endif // DEVICE_PLUGINHOST_H
 ```
 
-### 12.4 装载流程
+### 9.4 装载流程
 
 ```mermaid
 flowchart TD
@@ -1111,7 +805,7 @@ flowchart TD
     J --> K["下一个插件"]
 ```
 
-### 12.5 加载规则表
+### 9.5 加载规则表
 
 | 规则 | 处理 |
 | --- | --- |
@@ -1121,7 +815,7 @@ flowchart TD
 | 初始化失败 | 调用清理，记录日志，不进入登记流程 |
 | 卸载顺序 | 清理插件 → 释放插件对象 → 卸载动态库 |
 
-### 12.6 打开设备流程
+### 9.6 打开设备流程
 
 ```mermaid
 flowchart TD
@@ -1136,13 +830,13 @@ flowchart TD
 
 ---
 
-## 13. 设备实现骨架（basedevice.h）
+## 10. 设备实现骨架（basedevice.h）
 
-### 13.1 骨架职责
+### 10.1 骨架职责
 
 为设备插件提供通用组织结构，插件只需实现与协议相关的部分。
 
-### 13.2 骨架定义
+### 10.2 骨架定义
 
 ```cpp
 /**
@@ -1246,7 +940,7 @@ namespace DeviceBase
 #endif // DEVICEBASE_BASEDEVICE_H
 ```
 
-### 13.3 成员表
+### 10.3 成员表
 
 | 成员 | 类型 | 初值 | 说明 |
 | --- | --- | --- | --- |
@@ -1257,7 +951,7 @@ namespace DeviceBase
 | `m_loop` | `Io::IoLoop *` | 构造入参 | 通信模块主循环，借用 |
 | `m_channelOwners` | `std::map<Io::Id, BaseDevice *>` | 空 | 通道归属表，键为 `Io::Id`，值为所属设备对象 |
 
-### 13.4 能力注册与查询
+### 10.4 能力注册与查询
 
 ```cpp
     void BaseDevice::addCapacity(const Io::CapabilityInfo &info,
@@ -1282,7 +976,7 @@ namespace DeviceBase
 
 **说明**：能力对象由设备实现持有，其生命周期与设备一致；能力表不负责释放能力对象。
 
-### 13.5 通道归属与事件分发
+### 10.5 通道归属与推送回调
 
 一个设备可持有一个或多个 `Io::Id`。打开时逐一建立通道并登记归属，关闭时逐一释放：
 
@@ -1313,7 +1007,7 @@ namespace DeviceBase
     }
 ```
 
-推送回调携带 `Io::Id`，设备实现据此定位设备对象并解析事件：
+推送回调携带 `Io::Id`，设备实现据此定位设备对象并按协议解析上报字节：
 
 ```cpp
     // 归属表由设备集合维护，键为 Io::Id，值为设备对象
@@ -1338,7 +1032,7 @@ namespace DeviceBase
 | 推送的 `Io::Id` 不在归属表 | 丢弃该推送，不交给任何设备对象 |
 | 多通道设备 | 控制通道与数据通道各自分配 `Io::Id`，各自登记归属，按 `Io::Id` 分别解析 |
 
-### 13.6 骨架不得承担的内容
+### 10.6 骨架不得承担的内容
 
 | 内容 | 原因 |
 | --- | --- |
@@ -1350,9 +1044,9 @@ namespace DeviceBase
 
 ---
 
-## 14. 设备插件开发模板
+## 11. 设备插件开发模板
 
-### 14.1 开发步骤
+### 11.1 开发步骤
 
 | 步骤 | 产出 | 检查点 |
 | --- | --- | --- |
@@ -1365,7 +1059,7 @@ namespace DeviceBase
 | 七 | 注册能力 | 加入能力表并实现按标识查询 |
 | 八 | 构建与部署 | 产物放入插件目录的设备子目录 |
 
-### 14.2 领域能力定义模板
+### 11.2 领域能力定义模板
 
 ```cpp
 /**
@@ -1403,7 +1097,7 @@ namespace Xxx
 #endif // XXX_IPRINTABLE_H
 ```
 
-### 14.3 能力查询实现模板
+### 11.3 能力查询实现模板
 
 ```cpp
     Device::DeviceCapacity *XxxDevice::queryInterface(const Device::Iid &iid)
@@ -1419,7 +1113,7 @@ namespace Xxx
 
 **要点**：本类自身实现的能力优先返回；其余交给骨架的能力表。
 
-### 14.4 标准命令实现模板
+### 11.4 标准命令实现模板
 
 ```cpp
     Io::Result XxxDevice::routeStandard(const Device::CommandId &command,
@@ -1443,7 +1137,7 @@ namespace Xxx
     }
 ```
 
-### 14.5 标识与版本分配台账
+### 11.5 标识与版本分配台账
 
 | 类型 | 分配规则 |
 | --- | --- |
@@ -1454,17 +1148,17 @@ namespace Xxx
 
 ---
 
-## 15. 线程模型与并发约定
+## 12. 线程模型与并发约定
 
-### 15.1 线程角色
+### 12.1 线程角色
 
 | 线程 | 职责 | 涉及的本模块组件 |
 | --- | --- | --- |
 | 宿主线程 | 调用设备方法、发起命令 | 全部对外接口 |
-| 通信处理线程 | 接收应答与主动上报，触发完成回调与事件回调 | 事件订阅、升级进度回调 |
+| 通信处理线程 | 接收应答与主动上报，触发完成回调与推送回调 | 命令完成回调、推送回调处理 |
 | 插件装载线程 | 装载与卸载插件 | 插件装载 |
 
-### 15.2 并发安全性汇总
+### 12.2 并发安全性汇总
 
 | 接口 | 安全性 | 约束 |
 | --- | --- | --- |
@@ -1475,35 +1169,33 @@ namespace Xxx
 | `open` / `close` | 不可并发 | 与其他写操作互斥 |
 | `ioctrl`（写命令） | 不可并发 | 同一设备的写命令需串行化 |
 | `ioctrl`（读命令） | 可并发 | 读命令之间无共享可变状态 |
-| `subscribe` / `unsubscribe` | 线程安全 | 订阅表加锁保护 |
-| 事件回调 | 通信处理线程 | 回调内不得阻塞；退订安全 |
-| 升级进度回调 | 通信处理线程 | 同上 |
+| 推送回调 | 通信处理线程 | 回调内不得阻塞；按 `Io::Id` 定位设备对象 |
 
-### 15.3 回调使用约束
+### 12.3 回调使用约束
 
 | 约束 | 说明 |
 | --- | --- |
 | 不得阻塞 | 回调中执行耗时操作会拖慢通信处理线程 |
 | 不得释放宿主对象 | 回调执行期间宿主对象可能仍被引用 |
 | 异常自捕获 | 回调抛出的异常必须在投递点捕获 |
-| 退订安全 | 回调中退订只影响后续投递 |
+| 通道归属一致 | 推送回调必须按携带的 `Io::Id` 定位设备对象，不同通道的上报数据不得混入同一解析过程 |
 
 ---
 
-## 16. 编码规范落地约定
+## 13. 编码规范落地约定
 
-### 16.1 文件级约定
+### 13.1 文件级约定
 
 | 约定 | 要求 |
 | --- | --- |
 | 文件头 | 英文文档注释，含文件名与一句话职责 |
 | 包含保护 | 宏形式，格式为「模块名_文件名_扩展名」，禁止 `#pragma once` |
 | 保护结束 | `#endif` 后写注释 |
-| 包含顺序 | 标准库 → 第三方 → 项目其他头文件 → 自身头文件 |
+| 包含顺序 | 标准库 → 第三方 → 其他头文件 → 自身头文件 |
 | 模板实现 | 放在头文件或独立模板实现文件中 |
 | 文件末尾 | 保留一个换行，行尾无空格 |
 
-### 16.2 命名约定
+### 13.2 命名约定
 
 | 对象 | 规则 | 本模块示例 |
 | --- | --- | --- |
@@ -1517,7 +1209,7 @@ namespace Xxx
 | 枚举值 | PascalCase | `MaintenanceRequired` |
 | 文件名 | 全小写 | `device_def.h` |
 
-### 16.3 声明与实现约定
+### 13.3 声明与实现约定
 
 | 约定 | 要求 |
 | --- | --- |
@@ -1531,7 +1223,7 @@ namespace Xxx
 | 实现文件 | 用完全限定名平铺定义，不使用命名空间块 |
 | 辅助函数 | 普通全局函数，不加 `static`，不用匿名命名空间 |
 
-### 16.4 资源与错误约定
+### 13.4 资源与错误约定
 
 | 约定 | 要求 |
 | --- | --- |
@@ -1544,7 +1236,7 @@ namespace Xxx
 | 断言 | 仅用于内部不变量 |
 | 日志 | 使用统一日志接口，占位符传参；异常路径必须记录 |
 
-### 16.5 注释约定
+### 13.5 注释约定
 
 | 约定 | 要求 |
 | --- | --- |
@@ -1556,9 +1248,9 @@ namespace Xxx
 
 ---
 
-## 17. 单元测试要点
+## 14. 单元测试要点
 
-### 17.1 标识字面量解析
+### 14.1 标识字面量解析
 
 | 用例 | 预期 |
 | --- | --- |
@@ -1567,7 +1259,7 @@ namespace Xxx
 | 空串 | 返回全零标识 |
 | 奇数个有效字符 | 末尾半字节被忽略，不越界 |
 
-### 17.2 身份载荷序列化
+### 14.2 身份载荷序列化
 
 | 用例 | 预期 |
 | --- | --- |
@@ -1576,7 +1268,7 @@ namespace Xxx
 | 含多字节字符 | 往返一致 |
 | 读取数据不足 | 流标志置位，输出参数不被修改 |
 
-### 17.3 设备核心契约
+### 14.3 设备核心契约
 
 | 用例 | 预期 |
 | --- | --- |
@@ -1589,7 +1281,7 @@ namespace Xxx
 | 异步命令 | 提交立即返回，完成回调携带相同关联标识 |
 | 能力查询未命中 | 返回空指针 |
 
-### 17.4 能力机制
+### 14.4 能力机制
 
 | 用例 | 预期 |
 | --- | --- |
@@ -1597,31 +1289,7 @@ namespace Xxx
 | 能力表未命中 | 返回空指针 |
 | 能力列表与表一致 | 列表项数与表中项数相同 |
 
-### 17.5 事件订阅
-
-| 用例 | 预期 |
-| --- | --- |
-| 精确主题匹配 | 仅匹配主题收到事件 |
-| 前缀主题匹配 | 前缀下的主题均收到事件 |
-| 多订阅者 | 互不覆盖，各自只收匹配事件 |
-| 退订后再投递 | 已退订者不再收到事件 |
-| 回调中退订 | 当前投递不受影响，后续不再投递 |
-| 序号连续性 | 序号单调递增 |
-| 推送携带 `Io::Id` | 按归属表定位到对应设备对象后再解析事件 |
-| 多通道设备推送 | 不同 `Io::Id` 的上报分别交给各自设备对象，不串扰 |
-
-### 17.6 固件升级
-
-| 用例 | 预期 |
-| --- | --- |
-| 组件列举 | 各组件版本与状态完整 |
-| 传输后阶段 | 就绪 |
-| 安装后阶段 | 校验中 |
-| 非法迁移 | 返回参数非法且阶段不变 |
-| 中止 | 阶段回到空闲 |
-| 回退 | 阶段回到空闲且版本为可回退版本 |
-
-### 17.7 插件装载
+### 14.5 插件装载
 
 | 用例 | 预期 |
 | --- | --- |
@@ -1631,19 +1299,18 @@ namespace Xxx
 | 初始化失败 | 不进入登记流程且有日志 |
 | 卸载顺序 | 清理先于卸载 |
 
-### 17.8 并发
+### 14.6 并发
 
 | 用例 | 预期 |
 | --- | --- |
-| 多线程订阅与退订 | 无数据竞争，无崩溃 |
-| 回调中退订 | 无崩溃，行为符合约定 |
 | 多线程读状态 | 结果一致 |
+| 多通道设备推送 | 不同 `Io::Id` 的上报分别交给各自设备对象，不串扰 |
 
 ---
 
-## 18. 附录
+## 15. 附录
 
-### 18.1 标准命令码分配
+### 15.1 标准命令码分配
 
 | 域 | 码 | 名称 | 载荷 |
 | --- | --- | --- | --- |
@@ -1651,44 +1318,26 @@ namespace Xxx
 | 0 | 2 | 读详细状态 | 设备自定义状态字节 |
 | 0 | 3 及以上 | 预留 | 预留 |
 
-### 18.2 能力标识与家族名登记
+### 15.2 能力标识与家族名登记
 
 | 标识 | 家族名 | 版本 | 能力 |
 | --- | --- | --- | --- |
-| 11111111-2222-3333-4444-555555555555 | `device.event` | 1.0.0.0 | 事件订阅 |
-| 22222222-3333-4444-5555-666666666666 | `device.firmware` | 1.0.0.0 | 固件升级 |
-| 33333333-4444-5555-6666-777777777777 | `device.diagnostic` | 1.0.0.0 | 诊断与日志 |
+| — | — | — | 由各设备插件按约定登记 |
 
-**登记规则**：标识全局唯一；一经登记不回收；同族不同版本登记为不同标识、相同家族名。
+**登记规则**：标识全局唯一；一经登记不回收；同族不同版本登记为不同标识、相同家族名。固件升级、自检与日志读取等均可作为设备插件登记的能力示例。
 
-### 18.3 状态取值与设备健康诊断惯例对照
+### 15.3 状态取值与含义
 
-| 本模块取值 | 设备健康诊断惯例取值 | 含义 |
-| --- | --- | --- |
-| `Ready` | 正常 | 正常就绪 |
-| `Busy` | — | 忙碌（该惯例无对应项，为本模块补充） |
-| `CheckFunction` | 功能检查 | 自检中 |
-| `OffSpec` | 超差 | 超出规格 |
-| `MaintenanceRequired` | 需要维护 | 需维护 |
-| `Unknown` | — | 状态未知（该惯例无对应项，为本模块补充） |
+| 本模块取值 | 含义 |
+| --- | --- |
+| `Ready` | 正常就绪 |
+| `Busy` | 忙碌 |
+| `CheckFunction` | 自检中 |
+| `OffSpec` | 超出规格 |
+| `MaintenanceRequired` | 需要维护 |
+| `Unknown` | 状态未知 |
 
-### 18.4 安装选项位分配
-
-| 位 | 名称 | 含义 |
-| --- | --- | --- |
-| 0 | 直接装载 | 传输过程中即完成安装 |
-| 1 | 缓存装载 | 传输与安装分离 |
-| 2 | 分区切换装载 | 写入备用分区并在重启后切换 |
-
-### 18.5 事件主题约定
-
-| 主题 | 载荷 | 说明 |
-| --- | --- | --- |
-| `state.changed` | 状态字节 | 设备基础状态发生变化 |
-| `firmware.progress` | 进度字节 | 固件升级进度，格式与升级回调一致 |
-| `firmware.completed` | 结果字节 | 固件升级结束 |
-
-### 18.6 错误处理速查
+### 15.4 错误处理速查
 
 | 场景 | 返回状态 |
 | --- | --- |
@@ -1698,12 +1347,11 @@ namespace Xxx
 | 重复打开设备 | 设备忙 |
 | 命令超时 | 超时 |
 | 能力未实现 | 空指针（能力查询返回指针，不返回结果类型） |
-| 固件阶段非法迁移 | 参数非法 |
 
 ---
 
 ## 结语
 
-本详细设计给出设备模块从基础定义到插件装载的完整实现依据：每个文件的声明级设计、每个类的成员与方法契约、关键算法（标识解析、主题匹配、阶段迁移、插件装载、命令路由）、线程与并发约定、编码规范落地方式，以及覆盖核心路径的单元测试要点。
+本详细设计给出设备模块从基础定义到插件装载的完整实现依据：每个文件的声明级设计、每个类的成员与方法契约、关键算法（标识解析、插件装载、命令路由、通道归属）、线程与并发约定、编码规范落地方式，以及覆盖核心路径的单元测试要点。
 
-编码人员可按第 3 章的目录结构逐文件实施；测试人员可按第 17 章的用例要点设计用例；评审人员可按第 15、16 章核对并发约定与规范落地。
+编码人员可按第 3 章的目录结构逐文件实施；测试人员可按第 14 章的用例要点设计用例；评审人员可按第 12、13 章核对并发约定与规范落地。

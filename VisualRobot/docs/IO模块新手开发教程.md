@@ -415,7 +415,7 @@ sequenceDiagram
 
 ```cmake
 cmake_minimum_required(VERSION 3.16)
-project(VisualRobot CXX)
+project(HostApp CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -2052,7 +2052,7 @@ namespace Io
 } // namespace Io
 ```
 
-> **注意**：Pluma 各版本的 API 略有差异，下面的 `plumaless::Host` 写法按项目里 Pluma 的实际用法调整。
+> **注意**：Pluma 各版本的 API 略有差异，下面的 `plumaless::Host` 写法按实际使用的 Pluma 版本调整。
 
 ```cpp
 Io::Result Io::IoPluginSetImpl::load(const std::string &folder)
