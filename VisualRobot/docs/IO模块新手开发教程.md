@@ -47,6 +47,7 @@
 - [第 24 章 待发调度](#第-24-章-待发调度)
 - [第 25 章 接收背压](#第-25-章-接收背压)
 - [第 26 章 一个设备多个通道](#第-26-章-一个设备多个通道)
+- [第 27 章 传输类别：让各种 IO 互不影响](#第-27-章-传输类别让各种-io-互不影响)
 
 **附录**
 
@@ -133,7 +134,7 @@ flowchart TB
 | --- | --- | --- |
 | 调用方 | 业务逻辑、报文格式 | 出现通信库调用；自己写重试循环 |
 | 核心 | 调度、超时、重传、限流 | 出现任何具体通信库；出现任何报文格式 |
-| 插件 | 一种通信技术的连接与收发 | 自己判断超时；自己做限流 |
+| 插件 | 一种通信库的封装，可提供多种传输实现并声明其传输类别 | 自己判断超时；自己做限流 |
 
 核心层有两条硬边界，违反了就等于把模块做废了：
 
@@ -543,9 +544,8 @@ namespace Io
     static constexpr auto DEFAULT_MAX_TARGETS{10000};
     static constexpr auto DEFAULT_MISS_LIMIT{5};
     static constexpr auto DEFAULT_HEARTBEAT_INTERVAL{Duration{30000}};
-    static constexpr auto DEFAULT_BIZ_TOKEN_RATE{100};
-    static constexpr auto DEFAULT_BIZ_TOKEN_BURST{20};
-    static constexpr auto DEFAULT_SENDONLY_TOKEN_RATE{100};
+    static constexpr auto DEFAULT_TOKEN_RATE{100};
+    static constexpr auto DEFAULT_TOKEN_BURST{20};
     static constexpr auto DEFAULT_RX_QUEUE_BYTES{64 * 1024};
     static constexpr auto DEFAULT_RX_HIGH_WATERMARK{80};
     static constexpr auto DEFAULT_RX_LOW_WATERMARK{40};
@@ -565,8 +565,8 @@ namespace Io
 | `DEFAULT_RESUME_PENDING` | 20 | 上限的一半，作为恢复水位 |
 | `DEFAULT_WHEEL_SLOTS` | 256 | 时间轮格子数，第 22 章说明 |
 | `DEFAULT_TICK_INTERVAL` | 1ms | 时间轮每拍时长 |
-| `DEFAULT_BIZ_TOKEN_RATE` | 100/秒 | 业务发送速率上限 |
-| `DEFAULT_BIZ_TOKEN_BURST` | 20 | 允许的突发量 |
+| `DEFAULT_TOKEN_RATE` | 100/秒 | 类别发送速率上限 |
+| `DEFAULT_TOKEN_BURST` | 20 | 允许的突发量 |
 
 > **提示**：这些值都可以改。改动前先想清楚它影响哪个机制，第 24 章会逐个说明。
 
@@ -584,10 +584,51 @@ namespace Io
 #include <cstdint>
 #include <string>
 
-#include "io/io_def.h"
-
 namespace Io
 {
+    enum class DomainKind : uint8_t { Byte, Frame };
+
+    /**
+     * @brief Describes the resource constraints of one transport category.
+     */
+    class DomainSpec
+    {
+    public:
+        DELETE_CLASS_DEFAULT_OPERATION_V(DomainSpec);
+
+        Iid m_categoryId{};
+        int m_windowSize{0};             // 0 表示采用配置的默认值
+        std::size_t m_maxPending{0};     // 0 表示采用配置的默认值
+        std::size_t m_resumePending{0};  // 0 表示采用配置的默认值
+    };
+
+    /**
+     * @brief Describes the resource constraints of a byte-metered category.
+     */
+    class ByteDomainSpec : public DomainSpec
+    {
+    public:
+        DELETE_CLASS_DEFAULT_OPERATION_V(ByteDomainSpec);
+
+        std::size_t m_maxPendingBytes{0};
+        int m_tokenRate{0};
+        int m_tokenBurst{0};
+        Duration m_pacingInterval{};
+    };
+
+    /**
+     * @brief Describes the resource constraints of a frame-metered category.
+     */
+    class FrameDomainSpec : public DomainSpec
+    {
+    public:
+        DELETE_CLASS_DEFAULT_OPERATION_V(FrameDomainSpec);
+
+        Duration m_frameInterval{};
+        bool m_preserveOrder{true};
+        std::size_t m_maxBufferedFrames{0};
+    };
+
     enum class Status : uint32_t
     {
         Ok = 0,
@@ -626,20 +667,24 @@ namespace Io
 
     struct IoConfig
     {
-        int windowSize{DEFAULT_WINDOW_SIZE};
-        std::size_t maxPending{DEFAULT_MAX_PENDING};
-        std::size_t maxPendingBytes{DEFAULT_MAX_PENDING_BYTES};
-        std::size_t resumePending{DEFAULT_RESUME_PENDING};
+        // 全局调度策略：核心里全进程一份
         Duration maxQueueDelay{DEFAULT_MAX_QUEUE_DELAY};
         Duration agingThreshold{DEFAULT_AGING_THRESHOLD};
         Duration urgentMargin{DEFAULT_URGENT_MARGIN};
-        std::size_t maxRxBufferSize{DEFAULT_MAX_RX_BUFFER_SIZE};
-        int bizTokenRate{DEFAULT_BIZ_TOKEN_RATE};
-        int bizTokenBurst{DEFAULT_BIZ_TOKEN_BURST};
-        int sendOnlyTokenRate{DEFAULT_SENDONLY_TOKEN_RATE};
-        std::size_t rxQueueBytes{DEFAULT_RX_QUEUE_BYTES};
-        int rxHighWatermark{DEFAULT_RX_HIGH_WATERMARK};
-        int rxLowWatermark{DEFAULT_RX_LOW_WATERMARK};
+
+        // 传输类别资源默认参数：核心创建类别资源约束时采用
+        int defaultWindowSize{DEFAULT_WINDOW_SIZE};
+        std::size_t defaultMaxPending{DEFAULT_MAX_PENDING};
+        std::size_t defaultResumePending{DEFAULT_RESUME_PENDING};
+        std::size_t defaultMaxPendingBytes{DEFAULT_MAX_PENDING_BYTES};
+        int defaultTokenRate{DEFAULT_TOKEN_RATE};
+        int defaultTokenBurst{DEFAULT_TOKEN_BURST};
+
+        // 通道接收资源默认参数：每个通道的接收缓冲与接收队列
+        std::size_t defaultMaxRxBufferSize{DEFAULT_MAX_RX_BUFFER_SIZE};
+        std::size_t defaultRxQueueBytes{DEFAULT_RX_QUEUE_BYTES};
+        int defaultRxHighWatermark{DEFAULT_RX_HIGH_WATERMARK};   // 占队列容量的百分比
+        int defaultRxLowWatermark{DEFAULT_RX_LOW_WATERMARK};     // 占队列容量的百分比
     };
 
     struct Version
@@ -660,6 +705,8 @@ namespace Io
 
 #endif // IO_IO_TYPES_H
 ```
+
+`DomainSpec` 是插件向核心声明"我这一类传输要什么资源"的描述。基类放所有类别共有的窗口与队列上限，两个子类各自放本类特有的参数：字节类放待发字节上限、令牌桶与 pacing，帧类放帧间隔、保帧序与帧数上限。插件只描述需求，实例由核心按 `IoConfig` 的默认参数创建。
 
 ### 状态码的语义
 
@@ -1125,11 +1172,23 @@ namespace Io
         DELETE_CLASS_DEFAULT_OPERATION_V(IoTransportSet);
 
         virtual IoTransport *transport(Id id) = 0;
+        virtual Iid categoryOf(Id id) const = 0;
+        virtual const std::vector<const DomainSpec *> &domainSpecs() const = 0;
     };
 } // namespace Io
 
 #endif // IO_IOTRANSPORTSET_H
 ```
+
+三个方法的分工：
+
+| 方法 | 作用 |
+| --- | --- |
+| `transport(id)` | 按通道编号取传输对象，第一次取时创建并缓存 |
+| `categoryOf(id)` | 报告该通道属于哪个传输类别，核心据此决定它和其它通道共享哪套配额 |
+| `domainSpecs()` | 报告本插件提供了哪些类别的资源需求，核心据此创建配额规则 |
+
+后两个方法与传输方式无关，核心不解析类别标识的含义。类别的划分依据与资源约束的实现见第 27 章。
 
 ### 插件契约
 
@@ -1228,6 +1287,7 @@ int main()
 #define IO_IOLOOP_H
 
 #include <optional>
+#include <vector>
 
 #include "cxx/cxx_def.h"
 #include "io/dataframer.h"
@@ -1247,7 +1307,8 @@ namespace Io
     public:
         DELETE_CLASS_DEFAULT_OPERATION_V(IoLoop);
 
-        virtual Io::Result initial(const IoConfig &config, IoTransportSet *transportSet) = 0;
+        virtual Io::Result initial(const IoConfig &config,
+                                   const std::vector<IoTransportSet *> &transportSets) = 0;
         virtual void addFilter(IoFilter *filter) = 0;
         virtual void addObserver(IoObserver *observer) = 0;
         virtual void addTask(IoTask *task) = 0;
@@ -1468,12 +1529,19 @@ namespace IoBase
         DELETE_CLASS_DEFAULT_OPERATION_V(BaseTransportSet);
 
         Io::IoTransport *transport(Io::Id id) override;
+        Io::Iid categoryOf(Io::Id id) const override;
+        const std::vector<const Io::DomainSpec *> &domainSpecs() const override;
 
     protected:
         virtual Io::IoTransport *createTransport(Io::Id id) = 0;
 
+        void addCategory(Io::Id id, const Io::Iid &categoryId);
+        void addDomainSpec(const Io::DomainSpec *spec);
+
     private:
         std::map<Io::Id, std::unique_ptr<Io::IoTransport>> m_transports;
+        std::map<Io::Id, Io::Iid> m_categories;
+        std::vector<const Io::DomainSpec *> m_domainSpecs;
     };
 } // namespace IoBase
 
@@ -1559,7 +1627,8 @@ namespace Io
     public:
         DELETE_CLASS_DEFAULT_OPERATION_V(IoLoopImpl);
 
-        Io::Result initial(const IoConfig &config, IoTransportSet *transportSet) override;
+        Io::Result initial(const IoConfig &config,
+                           const std::vector<IoTransportSet *> &transportSets) override;
         void run() override;
         void stop() override;
         bool isRunning() const override;
@@ -1868,7 +1937,7 @@ int main()
     fake.setIid(iid);
 
     Io::IoLoopImpl loop;
-    Io::Result result = loop.initial(Io::IoConfig{}, nullptr);
+    Io::Result result = loop.initial(Io::IoConfig{}, {});
     assert(result);
 
     assert(loop.addCapability(&fake));
@@ -2372,6 +2441,27 @@ Io::IoTransport *LibhvPlugin::LibhvTransportSet::createTransport(Io::Id)
 }
 ```
 
+插件还要声明每个通道属于哪个传输类别，以及本插件提供的资源约束实例。libhv 插件的 TCP、UDP、WebSocket 都走网卡，归入网络类：
+
+```cpp
+Io::IoTransport *LibhvPlugin::LibhvTransportSet::createTransport(Io::Id id)
+{
+    addCategory(id, App::NETWORK_CATEGORY_ID);       // 网络类
+    return new(std::nothrow) LibhvTransport();
+}
+
+LibhvPlugin::LibhvTransportSet::LibhvTransportSet()
+{
+    auto *spec = new Io::ByteDomainSpec();
+    spec->m_categoryId = App::NETWORK_CATEGORY_ID;
+    spec->m_maxPendingBytes = 64 * 1024;
+    spec->m_pacingInterval = Io::Duration{1};
+    addDomainSpec(spec);
+}
+```
+
+`NETWORK_CATEGORY_ID` 是本工程约定的类别标识。多个插件用同一个标识，就自动归入同一类别、共享一套配额。插件没有填写的参数（窗口大小、队列上限、令牌桶速率）由核心采用 `IoConfig` 的默认参数补齐；接收缓冲与接收队列的水位属于每通道参数，由配置统一给出，不在类别声明里。
+
 ### 关键：回调在插件线程
 
 libhv 的 `onmessage` 回调运行在 libhv 自己的线程上，不在核心线程。
@@ -2519,7 +2609,8 @@ namespace Io
 class RequestEngine
 {
 public:
-    RequestEngine(const IoConfig &config, IoTransportSet *transportSet);
+    RequestEngine(const IoConfig &config,
+                  const std::vector<IoTransportSet *> &transportSets);
 
     std::optional<RequestId> submit(Id id, const cxx::byte_array &data,
                                     const RequestOptions &options,
@@ -2534,6 +2625,8 @@ private:
     void finish(RequestContext &ctx, Status status, const cxx::byte_array &data);
     void cleanupOrders(RequestId requestId);
     double drainRate() const;
+    IoTransport *transportOf(Id id) const;
+    Iid categoryOf(Id id) const;
 
     std::map<WireSeq, RequestId> m_orders;
     std::vector<RequestContext> m_inflight;
@@ -2543,11 +2636,10 @@ private:
     std::atomic<WireSeq> m_nextWireSeq{1};
 
     IoConfig m_config;
-    IoTransportSet *m_transportSet{nullptr};
-    PendingQueue m_pending;
+    std::vector<IoTransportSet *> m_transportSets;
+    std::map<Iid, TrafficDomain *> m_domains;
+    std::map<Iid, PendingQueue> m_pending;
     TimingWheel m_wheel;
-    TokenBucket m_bizBucket;
-    TokenBucket m_sendOnlyBucket;
 
     const SequenceCodec *m_codec{nullptr};
     const DataFramer *m_framer{nullptr};
@@ -2561,7 +2653,37 @@ private:
 
 `m_payloads` 存原始数据。重传时要用原始数据重新编码（因为序号变了），不能拿上次编好序号的版本改。
 
-`drainRate()` 返回窗口排出速率（包/秒），由窗口大小与实测 RTT 算出，第 24 章说明。
+`drainRate()` 返回所属类别的窗口排出速率（包/秒），由窗口大小与实测 RTT 算出，第 24 章说明。
+
+`transportOf(id)` 与 `categoryOf(id)` 是两个查询助手：在全部插件的 `m_transportSets` 中按 `Io::Id` 找到所属集合，再取传输对象或传输类别标识：
+
+```cpp
+Io::IoTransport *Io::RequestEngine::transportOf(Id id)
+{
+    for (auto *set : m_transportSets)
+    {
+        if (auto *transport = set->transport(id))
+        {
+            return transport;
+        }
+    }
+    return nullptr;
+}
+
+Io::Iid Io::RequestEngine::categoryOf(Id id) const
+{
+    for (auto *set : m_transportSets)
+    {
+        if (auto *transport = set->transport(id))
+        {
+            return set->categoryOf(id);
+        }
+    }
+    return {};
+}
+```
+
+`m_transportSets` 可以包含多个通信库插件的传输集合（例如 libhv 插件与 Asio 插件），`transportOf` 按 `Io::Id` 统一路由，核心不关心编号属于哪个插件。
 
 ### 提交请求
 
@@ -2581,9 +2703,10 @@ std::optional<RequestId> Io::RequestEngine::submit(Id id, const cxx::byte_array 
     ctx.enqueueTime = now;
     ctx.state = RequestState::Pending;
 
-    // 入队准入：排到队也来不及就直接拒
+    // 入队准入：按所属类别的排队深度估算，排到队也来不及就直接拒
+    const auto &queue = m_pending[categoryOf(id)];
     const auto estimatedWait = std::chrono::duration_cast<Duration>(
-        std::chrono::duration<double>(m_pending.size() / this->drainRate()));
+        std::chrono::duration<double>(queue.size() / this->drainRate()));
     if (now + estimatedWait >= ctx.requestDeadline)
     {
         ctx.handler(ctx.requestId, Io::Result{Io::Status::Backpressure}, {});
@@ -2592,7 +2715,8 @@ std::optional<RequestId> Io::RequestEngine::submit(Id id, const cxx::byte_array 
 
     m_contexts.emplace(ctx.requestId, ctx);
     m_payloads.emplace(ctx.requestId, data);
-    m_pending.push(ctx);
+    m_pending[categoryOf(id)].push(ctx);
+    m_domains[categoryOf(id)]->onEnqueued();      // 待发计数加一
     return ctx.requestId;
 }
 ```
@@ -2604,17 +2728,27 @@ std::optional<RequestId> Io::RequestEngine::submit(Id id, const cxx::byte_array 
 ```cpp
 void Io::RequestEngine::dispatch(TimePoint now)
 {
-    while (m_inflight.size() < static_cast<std::size_t>(m_config.windowSize))
+    for (auto &[categoryId, queue] : m_pending)
     {
-        if (!m_bizBucket.tryAcquire(1, now))
+        if (queue.empty())
         {
-            return;
+            continue;
         }
 
+        TrafficDomain *domain = m_domains[categoryId];
         RequestContext ctx;
-        if (!m_pending.pop(ctx, now))
+        if (!queue.pop(ctx, now))
         {
-            return;
+            continue;
+        }
+        domain->onDequeued();                  // 待发计数减一
+
+        // 单通道在途上限：防止一个通道独占整类配额
+        if (该通道在途数 >= 单通道在途上限)
+        {
+            queue.push(ctx);
+            domain->onEnqueued();              // 退回队列，计数加回
+            continue;
         }
 
         // 第一次超时检查
@@ -2649,7 +2783,15 @@ void Io::RequestEngine::dispatch(TimePoint now)
             continue;
         }
 
-        Io::Result result = m_transportSet->transport(ctx.id)->send(payload);
+        const std::size_t cost = domain->costOf(payload);
+        if (!domain->tryAcquire(cost, now))
+        {
+            queue.push(ctx);              // 所属类别配额不足，退回本类别队列
+            domain->onEnqueued();          // 退回队列，计数加回
+            continue;
+        }
+
+        Io::Result result = transportOf(ctx.id)->send(payload);
         if (!result)
         {
             m_orders.erase(ctx.wireSeq);
@@ -2657,6 +2799,7 @@ void Io::RequestEngine::dispatch(TimePoint now)
             continue;
         }
 
+        domain->onSent(cost, now);
         ctx.attemptDeadline = std::min(now + ctx.options.timeout, ctx.requestDeadline);
         ctx.sendTime = now;
         ctx.state = RequestState::Inflight;
@@ -2828,7 +2971,7 @@ void Io::RequestEngine::onTimeout(const TimerEntry &entry, TimePoint now)
     }
 
     ctx.attemptDeadline = std::min(now + ctx.options.timeout, ctx.requestDeadline);
-    Io::Result result = m_transportSet->transport(ctx.id)->send(payload);
+    Io::Result result = transportOf(ctx.id)->send(payload);
     if (!result)
     {
         m_orders.erase(ctx.wireSeq);
@@ -2871,7 +3014,8 @@ void Io::RequestEngine::sendOnly(Id id, const cxx::byte_array &data)
 {
     const TimePoint now = std::chrono::steady_clock::now();
 
-    if (!m_sendOnlyBucket.tryAcquire(1, now))
+    TrafficDomain *domain = m_domains[categoryOf(id)];
+    if (!domain->tryAcquire(data.size(), now))
     {
         for (auto *observer : m_observers)
         {
@@ -2892,12 +3036,13 @@ void Io::RequestEngine::sendOnly(Id id, const cxx::byte_array &data)
         payload = filter->onSend(payload);
     }
 
-    m_transportSet->transport(id)->send(payload);
+    domain->onSent(domain->costOf(payload), now);
+    transportOf(id)->send(payload);
     // 不记 orders，不进 inflight，不进时间轮
 }
 ```
 
-只发不收走**独立的令牌桶**（`m_sendOnlyBucket`），与请求-应答的桶隔离。这样它再怎么猛也耗不掉正常请求的令牌。
+只发不收走所属类别的配额，与请求-应答的待发队列隔离；过载时优先削减这类无需确认的流量。
 
 ### 验证
 
@@ -3529,13 +3674,11 @@ void Io::TokenBucket::setRate(int rate)
 - `min(m_burst, ...)` 保证桶不无限涨。
 - 初始满桶（`m_tokens = burst`），模块刚启动就能立刻发一批。
 
-### 三个桶
+### 令牌桶归属
 
-| 桶 | 速率 | 管什么 |
-| --- | --- | --- |
-| 业务桶 | `bizTokenRate` | 正常请求 |
-| 只发不收桶 | `sendOnlyTokenRate` | 不等确认的单向数据 |
-| 心跳桶 | 活跃数 / 心跳周期 | 心跳 |
+每个字节类传输类别持有自己的令牌桶，按该类别的速率与容量补充；核心另有一个心跳桶，速率为活跃数 / 心跳周期。
+
+只发不收的数据不进待发队列，发出时直接消耗所属类别的令牌配额。它与请求-应答共用同一个类别的配额，但请求-应答还额外占用在途窗口，因此批量单向数据不会挤掉正在等待应答的请求。
 
 ### 待发队列
 
@@ -4139,17 +4282,9 @@ m_tokens(static_cast<double>(burst))
 
 新桶是满的，模块刚启动时可以立刻发一批数据。这符合"允许突发"的设计意图。
 
-### 三个桶
+### 令牌桶归属
 
-| 桶 | 速率 | 容量 | 管什么 |
-| --- | --- | --- | --- |
-| 业务桶 | `bizTokenRate`（默认 100/秒） | `bizTokenBurst`（默认 20） | 正常请求 |
-| 只发不收桶 | `sendOnlyTokenRate`（默认 100/秒） | — | 不等确认的单向数据 |
-| 心跳桶 | 活跃数 / 心跳周期 | — | 心跳 |
-
-**为什么要分开**：如果只发不收的数据和正常请求共用一个桶，一堆单向数据就能把正常请求的令牌全耗光。分开之后，单向数据再怎么猛也影响不到正常请求。
-
-**心跳桶的速率怎么来**：假设 10000 个目标、心跳周期 30 秒，那么每秒要发 10000/30 ≈ 333 个心跳。桶的速率就设成这个值，心跳被摊平到每秒钟。
+每个字节类传输类别持有自己的令牌桶，速率与容量由该类别的资源约束给出，插件可在类别声明中覆盖。心跳使用独立的心跳桶，速率为活跃数 / 心跳周期——假设 10000 个目标、心跳周期 30 秒，每秒约 333 个心跳，心跳被摊平到每秒钟。
 
 ### 本章小结
 
@@ -4501,14 +4636,15 @@ flowchart LR
 
 设备对象与 `Io::Id` 的归属关系由**业务层**维护。IO 核心只认识 `Io::Id`，不认识设备对象——这是行业无关原则的要求：核心只处理字节，不认识任何上层对象。
 
-### 哪些按编号独立，哪些全局共用
+### 通道与类别的分工
 
 | 类别 | 内容 |
 | --- | --- |
 | 按 `Io::Id` 独立持有 | `IoTransport` 实例、接收缓冲与接收队列、背压暂停/恢复 |
-| 全局一套，按 `Io::Id` / `Io::WireSeq` 区分归属 | 在途窗口与待发队列、时间轮、序号映射表、超时与重传、速率统计、心跳目标列表 |
+| 按传输类别组织 | 在途窗口与待发队列、速率配额；同类别共享，不同类别独立 |
+| 全局一套，按 `Io::Id` / `Io::WireSeq` 区分归属 | 时间轮、序号映射表、超时与重传、速率统计、心跳目标列表 |
 
-用快递站类比：每个通道有自己的收件箱（接收缓冲）和门禁开关（背压），但全站共用一批货车（在途窗口）、一张派车单（待发队列）和一张总登记表（序号映射表）。货车按收货地址（`Io::Id`）送到对应收件箱，总登记表按快递单号（`Io::WireSeq`）找到对应订单。
+用快递站类比：每个通道有自己的收件箱（接收缓冲）和门禁开关（背压）；每类线路有自己的候车区（类别待发队列），同类线路共享一个候车区，不同类线路各有各的；全站共用一张总登记表（序号映射表），按快递单号（`Io::WireSeq`）找到对应订单。传输类别的完整设计见第 27 章。
 
 所以两条通道不会串线，靠的是三条规则：
 
@@ -4549,7 +4685,7 @@ loop.onPush([&idToDevice](Io::Id id, const cxx::byte_array &data) {
 ```cpp
 void Io::IoLoopImpl::open(Id id, const Endpoint &endpoint)
 {
-    auto *transport = m_transportSet->transport(id);
+    auto *transport = transportOf(id);
     transport->onData([this, id](const cxx::byte_array &data) {
         this->onData(id, data);
     });
@@ -4585,8 +4721,254 @@ idToDevice.erase(dataId);
 
 - 一个 `Io::Id` 对应一个 `IoTransport`；一个设备可持有多个 `Io::Id`，分别用于长连接与短连接。
 - `Io::Id → 设备对象` 的归属由业务层维护，核心不认识设备对象。
-- 按 `Io::Id` 独立的是通道实例、接收缓冲与背压；窗口、时间轮、序号表、统计是全局一套，靠 `Io::Id` 与 `Io::WireSeq` 区分归属。
+- 按 `Io::Id` 独立的是通道实例、接收缓冲与背压；发送配额按传输类别组织，见第 27 章。
 - 推送回调携带 `Io::Id`，业务层据此定位设备对象。
+
+---
+
+## 第 27 章 传输类别：让各种 IO 互不影响
+
+### 一个必须解决的问题
+
+一台客户端同时连着网卡、CAN 总线、串口、USB，网卡上又同时跑着 TCP、UDP、WebSocket。如果所有传输共用同一个在途窗口和待发队列，那么网络数据一多，就会把 CAN、串口、USB 的数据全挤在后面。
+
+反过来，如果每条通道各建一套完全独立的窗口和队列，又会出现新问题：TCP、UDP、WebSocket 的流量累加起来，可能把同一块网卡的出口撑爆。
+
+两个要求必须同时满足：
+
+1. **各类 IO 互不影响**；
+2. **共性代码复用**——无论什么传输，超时、重传、调度、限流的规则完全一致。
+
+### 分组依据：资源上是否互相影响
+
+先看串口。两条串口线是两条独立物理链路，各自的波特率决定容量，一方抢不到另一方的带宽。但它们在主机里并不是各自独立的：两条串口由同一个核心线程串行处理，共享 CPU、中断处理与内核缓冲区。串口 A 灌数据确实会推迟串口 B 的处理。
+
+同样的道理在 CAN 上：一条 CAN 总线上的多个节点共享这条总线，按 ID 优先级做帧级仲裁，谁也不能独占。
+
+所以判断标准只有一条：**这一组传输方式之间，资源上是否互相影响**。互相影响的应当共享一套配额，好让任何一方都吃不掉全部资源。
+
+按这个标准划分传输类别：
+
+| 传输类别 | 成员 | 为什么归在一起 |
+| --- | --- | --- |
+| 网络类 | TCP、UDP、WebSocket、ICMP | 都走网卡，共享出口带宽与主机资源 |
+| CAN 类 | 所有 CAN 通道 | 同一总线上的节点共享带宽并参与仲裁 |
+| 串口类 | 所有串口通道 | 共享核心线程与主机资源 |
+| USB 类 | 所有 USB 通道 | 共享 USB 控制器带宽与主机资源 |
+
+**类别之间不共享配额**。串口 115200 波特率最多 11.5 KB/s，网卡是 Gbps 量级，两者不共享任何带宽或缓冲；若放进同一个配额池，网卡满速会瞬间耗尽全部令牌，串口的请求再也发不出去——把"轻微影响"放大成了"完全阻塞"。而且这个方向的影响是不对称的：网卡满速会拖慢串口，串口满速对网卡几乎没有影响。
+
+跨类别的影响由**核心线程的公平调度**承担：核心每拍按类别轮流取待发队列，任何单一类别都无法独占线程。
+
+### 类别的计量方式：继承表达差异
+
+不同类别的资源计量单位不同：网络类按字节，CAN、串口、USB 按帧。这个差异用继承表达，比用一个结构体加一堆开关清晰得多。
+
+```mermaid
+classDiagram
+    class TrafficDomain {
+        <<abstract>>
+        +id() const Iid
+        +kind() const DomainKind
+        +costOf(data) size_t
+        +tryAcquire(size, now) bool
+        +onSent(size, now) void
+        +onCompleted(size, now) void
+        +onReceive(data, now) void
+        #m_id Iid
+        #m_windowSize int
+        #m_inflight size_t
+        #m_maxPending size_t
+        #m_pendingCount size_t
+        #m_resumePending size_t
+        #m_overloaded bool
+    }
+    class ByteStreamDomain {
+        -m_bucket TokenBucket
+        -m_maxPendingBytes size_t
+        -m_rxBytes size_t
+        -m_pacingInterval Duration
+    }
+    class FrameDomain {
+        -m_frameInterval Duration
+        -m_preserveOrder bool
+        -m_maxBufferedFrames size_t
+    }
+    TrafficDomain <|-- ByteStreamDomain
+    TrafficDomain <|-- FrameDomain
+```
+
+**基类只放所有类别都有的东西**：类别标识、在途窗口、待发队列。待发字节上限、令牌桶、帧间隔这些只在对应子类里出现，基类和其他子类完全看不到。
+
+| 子类 | 计量单位 | 特有成员 | 资源约束 |
+| --- | --- | --- | --- |
+| `ByteStreamDomain` | 字节 | 字节令牌桶、待发字节上限、pacing 间隔 | 配合通道的字节水位暂停读取，靠 TCP 接收窗口把压力回传给对端 |
+| `FrameDomain` | 帧 | 帧间隔、保帧序、帧数缓冲上限 | 不用字节水位，不采用暂停读取策略 |
+
+`kind()` 返回计量方式的标签，用于注册时校验同一类别标识的一致性：
+
+```cpp
+enum class DomainKind : uint8_t { Byte, Frame };
+```
+
+**为什么不做一个大而全的结构体，靠填不同值区分**：那相当于用数据值模拟类型，基类会塞满只有部分子类用得上的字段，每加一种类别都要往里加字段。继承让每个类的成员都是它真正需要的，新增类别不改既有类。
+
+### 帧域为什么不暂停读取
+
+网络类的背压链路是：通道的接收队列到高水位 → 暂停读取 → 内核接收缓冲填满 → TCP 接收窗口归零 → 对端减速。
+
+按帧收发的类别没有这条链路。串口的对端并不知道宿主是否在读取，暂停读取只会丢数据；CAN 总线上的节点也不会因为某个接收方不读而自动减速。
+
+因此按帧收发的类别，其接收约束由所属资源约束域的帧数缓冲上限承担：缓冲放不下就丢弃最旧的帧，再用帧间隔 pacing 与保帧序控制节奏。具体硬件缓冲的暂停与恢复，由插件的 `IoFlowControl` 钩子实现。
+
+注意接收侧的两层职责是分开的：**通道**负责接收队列与字节水位（网络类），**资源约束域**负责帧数缓冲上限（按帧收发的类别）。
+
+### 类别由插件声明，实例由核心创建
+
+插件在 `IoTransportSet` 上声明两件事：每个通道属于哪个类别（`categoryOf(id)`），以及每一类需要什么资源（`domainSpecs()`）。
+
+```cpp
+class IoTransportSet
+{
+public:
+    DELETE_CLASS_DEFAULT_OPERATION_V(IoTransportSet);
+
+    virtual IoTransport *transport(Id id) = 0;
+    virtual Iid categoryOf(Id id) const = 0;
+    virtual const std::vector<const DomainSpec *> &domainSpecs() const = 0;
+};
+```
+
+插件声明的是**需求**（`DomainSpec`），不是成品实例。核心据需求创建资源约束实例：插件没写的参数用 `IoConfig` 里的类别资源默认参数补齐。这样参数集中可配，插件也不必重复实现配额逻辑。
+
+```cpp
+for (auto *set : m_transportSets)
+{
+    for (auto *spec : set->domainSpecs())
+    {
+        auto found = m_domains.find(spec->m_categoryId);
+        if (m_domains.end() == found)
+        {
+            m_domains[spec->m_categoryId] = createDomain(spec, m_config);   // 首次创建
+        }
+        // 已存在则复用，同类别通道共享这套配额
+    }
+}
+```
+
+类别标识用 `Iid` 表示，核心不解释它的含义，只维护"类别标识 → 资源约束实例"的映射。多个插件声明同一类别标识时，核心复用先创建的实例，于是同类别通道自然共享一套配额。
+
+注册时还要校验：同一类别标识的计量方式必须一致，字节类与帧类不能共用一个实例，否则返回 `InvalidArgument`。
+
+### 共享但不混淆：两条规则
+
+同类别通道共享一套配额，靠两条规则保证不互相饿死：
+
+**规则一：待发队列按优先级分层**。类别队列内部按优先级分层，层内按截止期排序。紧急小命令优先于同类别的大批量报文出队。
+
+**规则二：单通道在途上限**。防止一个通道占满整类配额：
+
+```cpp
+ctx = domain->pending.pop(now);
+if (该 ctx 所属通道的在途数 >= 单通道在途上限)
+{
+    domain->pending.push(ctx);     // 退回类别队列，下一拍再取
+    continue;
+}
+```
+
+派发时按类别轮流取队列，任一类别都无法独占核心线程：
+
+```cpp
+for (auto &[categoryId, queue] : m_pending)
+{
+    TrafficDomain *domain = m_domains[categoryId];
+    RequestContext ctx;
+    if (!queue.pop(ctx, now))
+    {
+        continue;
+    }
+    domain->onDequeued();
+
+    const std::size_t cost = domain->costOf(payload);
+    if (!domain->tryAcquire(cost, now))
+    {
+        queue.push(ctx);              // 所属类别配额不足，退回本类别队列
+        domain->onEnqueued();
+        continue;
+    }
+
+    transportOf(ctx.id)->send(payload);
+    domain->onSent(cost, now);
+}
+```
+
+`costOf` 是虚方法：字节流域返回数据字节数，帧域恒返回 1。`tryAcquire` 由子类实现，字节流域判窗口、令牌桶与 pacing，帧域判窗口与帧间隔。
+
+### 队列满了之后的滞回
+
+类别待发队列有上限，达到上限就拒绝新请求。但如果只按上限拒绝，队列长度在上限附近来回摆动时，会出现"接受、拒绝、接受、拒绝"的反复抖动。
+
+解决办法是滞回：队列达到上限时进入**过载态**，此后的请求一律拒绝，直到队列回落到**恢复水位**以下才重新接受。恢复水位取上限的一半。
+
+```cpp
+if (domain->pendingCount >= domain->maxPending)
+{
+    domain->m_overloaded = true;             // 进入过载态
+    return 拒绝（Backpressure）;
+}
+if (domain->m_overloaded)
+{
+    if (domain->pendingCount > domain->m_resumePending)
+    {
+        return 拒绝（Backpressure）;         // 还没回落到恢复水位
+    }
+    domain->m_overloaded = false;            // 退出过载态
+}
+```
+
+注意这个判定在**入队**时做，而队列长度在**出队**时自然下降，两者配合形成完整的疏通过程。
+
+### 新增一种传输方式要做什么
+
+以 USB 为例，插件声明一个帧类别的资源需求：
+
+```cpp
+auto *usbSpec = new FrameDomainSpec();
+usbSpec->m_categoryId = USB_CATEGORY_ID;
+usbSpec->m_windowSize = 8;             // 不写则采用配置的默认值
+usbSpec->m_maxPending = 64;
+usbSpec->m_frameInterval = Duration{2};
+usbSpec->m_preserveOrder = true;
+usbSpec->m_maxBufferedFrames = 64;
+
+addDomainSpec(usbSpec);
+```
+
+核心一行不改。这就是"核心不认识通信技术"的具体落地：技术差异全部封闭在插件的类别声明与传输实现里。
+
+### 多网卡、多串口这类问题模块不操心
+
+一个常见疑问：客户端有两块网卡，两条串口线，插件怎么知道通道走哪块网卡？
+
+答案是**模块不需要知道**。出口由操作系统的路由表按目的地址决定，应用无法可靠预知——多路径哈希会把同一个连接的包分散到不同出口，链路聚合与故障转移也会让出口在运行时改变。
+
+因此模块不识别网卡、不推断出口，也不要求调用方声明分组。物理网卡与物理总线的带宽分配由操作系统按设备整形承担；模块负责的是类别之间的逻辑隔离与类别内部的公平分配——某一类别的高流量不会耗尽另一类别的配额。
+
+### 一个通信库插件如何支持多种传输
+
+一个插件封装的是**一个通信库**，不是一种协议。例如基于 libhv 的插件，其 `IoTransportSet` 能创建 `TcpIoTransport`、`UdpIoTransport`、`WebSocketTransport`，都声明为网络类；基于 Asio 的插件能创建 TCP、UDP、ICMP、串口的传输对象，其中串口声明为串口类，其余声明为网络类。
+
+业务层使用某种传输时，分配一个 `Io::Id`、传入对应的 `Endpoint` 子类，由所属插件的 `IoTransportSet` 创建传输对象。`request`、`sendOnly` 的调用方式与传输类型无关。
+
+### 本章小结
+
+- 传输类别按"资源上是否互相影响"划分；同类别共享一套配额，不同类别配额独立。
+- 计量方式的差异用继承表达：基类 `TrafficDomain` 只放共有成员，`ByteStreamDomain` 按字节，`FrameDomain` 按帧。
+- 类别由插件声明需求（`DomainSpec`），核心按 `IoConfig` 默认参数创建实例；新增传输方式不改核心代码。
+- 同类别内靠优先级分层与单通道在途上限保证公平；队列满后进入过载态，需回落到恢复水位才重新接收。
+- 网络类可用暂停读取把压力回传给对端；按帧收发的类别没有这条链路，不采用暂停读取策略。
+- 跨类别的相互影响由核心线程的公平调度承担；物理网卡与总线的带宽分配由操作系统承担。
 
 ---
 
@@ -4646,6 +5028,10 @@ idToDevice.erase(dataId);
 
 可以。一个设备分配多个 `Io::Id`，每个对应一个独立的 `IoTransport`，例如长连接承载控制指令、短连接承载大数据。`Io::Id → 设备对象` 的归属由业务层维护，推送回调携带 `Io::Id` 供业务层定位设备。详见第 26 章。
 
+### Q13：多种传输方式同时工作，怎么避免互相挤占？
+
+按传输类别隔离。同一类别的全部通道共享一套在途窗口、待发队列与速率配额，不同类别的配额相互独立；计量方式的差异由字节类与帧类两种域承担。详见第 27 章。
+
 ---
 
 # 附录 B 文件清单
@@ -4700,6 +5086,7 @@ idToDevice.erase(dataId);
 第 17-21 章  完整功能：请求引擎、解包、心跳、限流统计、过滤器
 第 22-25 章  吃透难点：时间轮、令牌桶、调度、接收背压
 第 26 章     一个设备多个通道：归属映射、推送带 Id、通道开闭
+第 27 章     传输类别：分组依据、继承结构、类别内公平与滞回
 ```
 
 写代码时拿不准某个设计，回到对应的章节，那里有比喻、有图、有完整的算法描述。

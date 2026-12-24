@@ -16,6 +16,7 @@
 12. 关键参数推导
 13. 边界条件与异常处理
 14. 测试要点
+15. 传输类别与资源约束域详细设计
 
 ---
 
@@ -323,6 +324,8 @@ private:
 
 每层内部按 `requestDeadline` 升序排列，用小顶堆维护。
 
+核心按传输类别各持有一个 `PendingQueue`，`m_pending` 以类别标识为键。同类别的请求共享一个队列，队列内部仍按优先级分层，因此紧急小报文不会被同类别的大批量报文挤出队列。
+
 ### 5.2 push
 
 **职责**：把请求放入对应优先级层。
@@ -385,20 +388,35 @@ return true
 
 ### 5.5 入队准入
 
-**职责**：在入队前判断请求是否还有希望按时完成。
+**职责**：在入队前判断请求是否还有希望按时完成，以及类别队列是否还有余量。
 
 **算法**：
 
 ```
-μ = windowSize / rttAverage                   // 窗口排出速率
-μ = windowSize / rttAverage                   // 窗口排出速率
-estimatedWait = pendingSize / μ
+domain = m_domains[ctx.categoryId]
+
+// 滞回判定：队列满后进入过载态，需回落到恢复水位才重新接受
+若 domain.pendingCount >= domain.maxPending:
+    domain.overloaded = true
+    return 拒绝（Backpressure）
+若 domain.overloaded:
+    若 domain.pendingCount > domain.resumePending:
+        return 拒绝（Backpressure）
+    domain.overloaded = false
+
+// 排队时间估算
+μ = domain.windowSize / rttAverage             // 所属类别的窗口排出速率
+estimatedWait = domain.pendingCount / μ
 若 now + estimatedWait >= ctx.requestDeadline:
     return 拒绝（Backpressure）
 return 接受
 ```
 
-**设计要点**：排队时间计入总预算（见 6.3 节），所以排到队也来不及的请求应当在入口拒绝，而不是占用队列空间再超时。
+**设计要点**：
+
+- 排队时间计入总预算（见 6.3 节），所以排到队也来不及的请求应当在入口拒绝，而不是占用队列空间再超时。
+- 滞回避免阈值附近的反复启停：队列达到上限后进入过载态，即使长度降到上限之下，只要还没回落到恢复水位就继续拒绝；回落到恢复水位以下才恢复接收。恢复水位取上限的一半，见 12.2 节。
+- 待发计数由域持有，核心在真正入队与出队时分别调用 `onEnqueued()` 与 `onDequeued()` 更新，使配额判定与队列状态同源。
 
 ---
 
@@ -430,16 +448,15 @@ ctx.requestDeadline = now + timeout × (maxRetries + 1)
 ctx.enqueueTime = now
 ctx.state = Pending
 
-// 准入检查
-μ = windowSize / rttAverage                   // 窗口排出速率
-estimatedWait = pendingSize / μ
-若 now + estimatedWait >= ctx.requestDeadline:
+// 准入检查（判定过程见 5.5 入队准入）
+若 !admitToPending(ctx, now):
     handler(requestId, Result{Status::Backpressure}, {})
     return 空 optional
 
 // 登记入队
 写入 m_contexts
-推入 pending 层
+推入所属类别的 pending 层
+domain.onEnqueued()                          // 待发计数加一
 向时间轮登记 Total 条目（deadline = requestDeadline, generation = ++ctx.generation）
 return ctx.requestId
 ```
@@ -468,44 +485,63 @@ return ctx.requestId
 **算法**：
 
 ```
-若无空闲槽位: return
-若无业务令牌: return
+for each [categoryId, queue] in m_pending:
+    domain = m_domains[categoryId]
+    若 queue 为空: continue
+    若 domain 的在途窗口已满: continue      // 快速路径：本轮不取，窗口释放后再取
 
-ctx = pending.pop(now)
-若未取到: return
+    ctx = queue.pop(now)
+    若未取到: continue
+    domain.onDequeued()                       // 待发计数减一
 
-// 第一次超时检查
-若 now >= ctx.requestDeadline:
-    终结(ctx, Status::Timeout)
-    return
+    // 单通道在途上限：防止一个通道独占整类配额
+    若该 ctx 所属通道的在途数 >= 单通道在途上限:
+        queue.push(ctx)
+        domain.onEnqueued()                    // 退回队列，计数加回
+        continue
 
-// 准备发送
-ctx.wireSeq = 生成线上序号
-m_orders[ctx.wireSeq] = ctx.requestId
-data = 原始数据副本
-codec.encode(data, ctx.wireSeq)
+    // 第一次超时检查：总预算与队列等待上限
+    若 now >= ctx.requestDeadline:
+        终结(ctx, Status::Timeout)
+        continue
+    若 now - ctx.enqueueTime >= m_config.maxQueueDelay:
+        终结(ctx, Status::Timeout)
+        continue
 
-// 字节变换
-for filter in m_filters:
-    data = filter.onSend(data)
+    // 准备发送
+    ctx.wireSeq = 生成线上序号
+    m_orders[ctx.wireSeq] = ctx.requestId
+    data = 原始数据副本
+    codec.encode(data, ctx.wireSeq)
 
-// 第二次超时检查
-若 now >= ctx.requestDeadline:
-    终结(ctx, Status::Timeout)
-    return
+    // 字节变换
+    for filter in m_filters:
+        data = filter.onSend(data)
 
-// 发送
-result = transport(ctx.id).send(data)
-若 result 失败:
-    清理 m_orders 中该 wireSeq
-    终结(ctx, Status::SendFailed)
-    return
+    // 第二次超时检查
+    若 now >= ctx.requestDeadline:
+        终结(ctx, Status::Timeout)
+        continue
 
-// 登记在途
-ctx.attemptDeadline = min(now + timeout, ctx.requestDeadline)
-ctx.state = Inflight
-写入 m_inflight
-向时间轮登记 Attempt 条目（deadline = ctx.attemptDeadline, generation = ++ctx.generation）
+    cost = domain.costOf(data)
+    若 !domain.tryAcquire(cost, now):
+        退回所属类别的待发队列
+        domain.onEnqueued()                    // 退回队列，计数加回
+        continue
+
+    // 发送
+    result = transport(ctx.id).send(data)
+    若 result 失败:
+        清理 m_orders 中该 wireSeq
+        终结(ctx, Status::SendFailed)
+        continue
+
+    domain.onSent(cost, now)
+    // 登记在途
+    ctx.attemptDeadline = min(now + timeout, ctx.requestDeadline)
+    ctx.state = Inflight
+    写入 m_inflight
+    向时间轮登记 Attempt 条目（deadline = ctx.attemptDeadline, generation = ++ctx.generation）
 ```
 
 **边界**：
@@ -514,7 +550,7 @@ ctx.state = Inflight
 | --- | --- |
 | 编码失败 | 视为发送失败，回调 `SendFailed` |
 | 发送失败 | 不重传，直接回调 `SendFailed`——发送失败是本地错误，不是"发出没回应" |
-| 令牌不足 | 本拍不派发，等下一拍 |
+| 所属类别配额不足 | 本拍不派发，等下一拍；其它传输类别不受影响 |
 | 通道未打开 | `send` 返回失败，走 `SendFailed` 分支 |
 
 ### 6.5 应答匹配
@@ -630,15 +666,18 @@ transport(id).send(data)
 
 **边界**：发送失败无回调出口（该场景本就没有回调），仅记录日志。
 
-### 6.10 每会话上限
+### 6.10 单通道在途上限
+
+同类别通道共享一套在途窗口。为防止单个通道占满整类配额，统计在途请求中属于该通道的数量，单通道达到上限后本拍不再为它取数据，其余名额留给同类别其它通道。
 
 **算法**：
 
 ```
-perSessionLimit = max(1, windowSize / activeCount)
 统计 inflight 中属于该通道的数量
-若已达上限: 该通道本拍不派发
+若已达单通道上限: 该通道本拍不派发
 ```
+
+单通道上限由类别资源约束给出，见 15.5 节。
 
 ---
 
@@ -696,8 +735,12 @@ post(task):
 
 ```
 post 到核心线程执行：
-    transport = transportSet->transport(id)
+    set = 在 m_transportSets 中查找拥有 id 的传输集合
+    若 set 为空: return Result{Status::InvalidArgument}
+    transport = set->transport(id)
     若 transport 为空: return Result{Status::InvalidArgument}
+    domain = m_domains[set->categoryOf(id)]
+    若 domain 为空: return Result{Status::InvalidArgument}
     transport->onData([this, id](const byte_array &data) {
         this->onData(id, data)
     })
@@ -724,7 +767,9 @@ post 到核心线程执行：
 
 ```
 post 到核心线程执行：
-    transport = transportSet->transport(id)
+    set = 在 m_transportSets 中查找拥有 id 的传输集合
+    若 set 为空: return Result{Status::InvalidArgument}
+    transport = set->transport(id)
     若 transport 为空: return Result{Status::InvalidArgument}
     result = transport->close()
     清除该 id 的接收队列与背压状态
@@ -748,12 +793,14 @@ post 到核心线程执行：
 onData(id, data):        // 插件线程调用，闭包捕获了 id
     拷贝 data
     推入 id 对应的接收队列
-    若队列字节数 ≥ 高水位:
+    若队列字节数 ≥ 队列容量 × defaultRxHighWatermark%:
         调 flowControl.pause(id)
     批量投递任务到核心任务队列
 ```
 
 **设计要点**：插件线程不解析数据，只拷贝与投递。批量投递而非逐包投递，减少任务数量。注册 `IoTransport::onData(DataHandler)` 时捕获 `id`，使插件线程无需感知通道归属，核心仍按 `Id` 区分数据。
+
+接收队列是**每通道一个**，队列容量取自 `defaultRxQueueBytes`；高低水位取自 `defaultRxHighWatermark` 与 `defaultRxLowWatermark`，按队列容量的**百分比**表示。只对网络类传输有意义；按帧收发的传输不具备"暂停读取回传压力"的链路，其接收约束由所属资源约束域的帧数缓冲上限承担，见 15.3。
 
 ### 7.6 接收队列的取出
 
@@ -764,13 +811,17 @@ handleData(id):          // 核心线程
     循环直到队列为空或达到单拍处理上限:
         从接收队列取出一条数据
         追加到传输对象的 m_rxBuffer
+        若 m_rxBuffer.size() > defaultMaxRxBufferSize:
+            清空 m_rxBuffer 并记录错误
         frames = framer.split(m_rxBuffer, frames, consumed)
         擦除已消费字节
         for each frame:
             走应答匹配或推送路径
-    若队列字节数 ≤ 低水位:
+    若队列字节数 ≤ 队列容量 × defaultRxLowWatermark%:
         调 flowControl.resume(id)
 ```
+
+高低水位之间留出间隔，避免队列在阈值附近反复暂停与恢复。
 
 ### 7.7 停止
 
@@ -1018,6 +1069,8 @@ private:
 };
 ```
 
+接收队列是**每通道一个**，容量取自配置中的通道接收资源默认参数 `defaultRxQueueBytes`。
+
 ### 11.2 push
 
 **算法**：
@@ -1056,7 +1109,7 @@ return true
 
 **RTT 的获取**：核心在每次请求发出时记录发送时刻，在收到该请求的应答时算出 `应答时刻 - 发送时刻`，作为一次 RTT 采样。核心维护最近若干次采样的滑动平均值作为当前 RTT，样本不足时用 `timeout` 作为初始估计值。采样值只影响排队深度的估算，不影响超时判定。
 
-窗口里有 `N` 个包在途，每过一个 RTT 完成一轮，因此：
+设某个传输类别的窗口大小为 `N`。窗口里有 `N` 个包在途，每过一个 RTT 完成一轮，因此：
 
 ```
 μ = N / RTT        排出速率（包/秒）
@@ -1064,7 +1117,7 @@ return true
 
 代入 `N = 10`、`RTT = 50ms`：`μ = 10 / 0.05 = 200 包/秒`。
 
-`μ` 是运行期推导量，由 `N` 与实测 RTT 共同决定，核心每次做入队准入检查时重新计算。
+`μ` 是运行期推导量，由所属类别的 `N` 与实测 RTT 共同决定，核心每次做入队准入检查时按所属类别重新计算。
 
 ### 12.2 待发队列深度
 
@@ -1129,7 +1182,9 @@ batchSize = max(1, ceil(活跃目标数 / slots))
 | `priority` | 超出层数范围 | 钳制到最近合法层 |
 | `windowSize` | 0 | 钳制为 1 |
 | `maxPending` | 0 | 钳制为 1 |
-| `rxHighWatermark` / `rxLowWatermark` | 低水位 ≥ 高水位 | 钳制为高水位的一半 |
+| `rxHighWatermark` / `rxLowWatermark` | 不在 0~100 之间 | 钳制到该区间 |
+| `rxHighWatermark` ≤ `rxLowWatermark` | 低水位高于高水位 | 钳制为高水位的一半 |
+| 类别标识 | 为空 | 拒绝该类别声明 |
 | 通道编号 | 0 | 返回 `InvalidArgument` |
 
 ### 13.2 运行时异常
@@ -1228,3 +1283,186 @@ batchSize = max(1, ceil(活跃目标数 / slots))
 | 两个通道同时推送数据 | 推送回调分别携带各自的 `Io::Id`，数据不串扰 |
 | 关闭其中一个通道 | 其余通道的收发、背压、在途请求不受影响 |
 | 重复打开同一 `Io::Id` | 返回 `Busy`，原通道状态不变 |
+
+### 14.8 传输类别
+
+| 用例 | 期望 |
+| --- | --- |
+| 同类别两个通道并发发送 | 共享同一窗口与待发队列，总在途不超类别窗口 |
+| 不同类别并发发送 | 各类别配额独立，互不挤占 |
+| 类别内单通道灌满 | 受单通道在途上限约束，不独占类别配额 |
+| 同类别高低优先级混排 | 高优先级先出队，不被低优先级持续推迟 |
+| 按帧收发的类别发送 | 按帧扣减配额，按帧间隔 pacing，不套用字节水位 |
+| 两插件声明同一类别 | 复用同一域实例，配额共享 |
+| 同类别标识的计量方式不一致 | 初始化返回失败 |
+| 新增传输方式并声明类别 | 核心不做任何修改，类别账本正常生效 |
+
+---
+
+## 15. 传输类别与资源约束域详细设计
+
+### 15.1 基类 TrafficDomain
+
+**职责**：定义所有类别共有的状态与虚接口，不承载任何与计量方式相关的字段。
+
+**算法**：
+
+```
+acquireWindow(size, now):
+    若 m_inflight + 1 > m_windowSize: return false
+    若 m_pendingCount + 1 > m_maxPending: return false
+    return true
+```
+
+**接口语义**：
+
+| 方法 | 职责 |
+| --- | --- |
+| `kind()` | 返回计量方式：字节类或帧类，用于校验同类别标识的一致性 |
+| `costOf(data)` | 子类解释 `size` 的含义：字节流域返回字节数，帧域返回 1 |
+| `tryAcquire(size, now)` | 判定本类别的窗口与配额是否允许本次发送 |
+| `onSent(size, now)` | 计入在途，扣减本类别配额 |
+| `onCompleted(size, now)` | 释放在途，归还配额 |
+| `onReceive(data, now)` | 按子类机制累计接收量，帧类另检查帧数缓冲上限 |
+
+**共有状态**：
+
+| 成员 | 说明 |
+| --- | --- |
+| `m_id` | 类别标识 |
+| `m_windowSize` | 在途窗口，本类别全部通道共享 |
+| `m_inflight` | 当前在途数量 |
+| `m_maxPending` | 待发队列上限 |
+| `m_pendingCount` | 当前待发数量 |
+| `m_resumePending` | 恢复水位，滞回判定用，见 5.5 |
+| `m_overloaded` | 过载标志，滞回判定用 |
+
+### 15.2 ByteStreamDomain
+
+**职责**：按字节计量资源的资源约束域，适用于网络类传输（TCP、UDP、WebSocket、ICMP）。
+
+**tryAcquire**：
+
+```
+若 !acquireWindow(1, now): return false
+若 !m_bucket.tryAcquire(size, now): return false
+若 now - m_lastSent < m_pacingInterval: return false
+return true
+```
+
+**onReceive**：
+
+```
+m_rxBytes += data.size()
+```
+
+只累计接收字节，供速率统计与观测使用。接收侧的高低水位属于**每通道的接收队列**，不在域内，判断过程见 7.6 接收队列的取出。
+
+**边界**：
+
+| 情况 | 处理 |
+| --- | --- |
+| 待发字节超过 `m_maxPendingBytes` | 入队拒绝，回调 `Backpressure` |
+| 暂停读取 | 由通道接收队列的水位触发，依赖 TCP 接收窗口回传压力；不具备该链路的传输不归入本类 |
+
+### 15.3 FrameDomain
+
+**职责**：按帧计量资源的资源约束域，适用于 CAN、串口、USB 等按帧收发的传输。
+
+**tryAcquire**：
+
+```
+若 !acquireWindow(1, now): return false
+若 now - m_lastSent < m_frameInterval: return false
+return true
+```
+
+**onReceive**：
+
+```
+若 m_preserveOrder: 按帧序写入缓冲
+若缓冲帧数 > m_maxBufferedFrames: 丢弃最旧帧
+```
+
+**边界**：
+
+| 情况 | 处理 |
+| --- | --- |
+| 字节水位 | 本类不定义任何字节水位字段 |
+| 暂停读取 | 不具备压力回传链路，本类不采用暂停读取策略 |
+| 硬件缓冲暂停与恢复 | 由插件的 `IoFlowControl` 钩子实现 |
+
+### 15.4 类别注册与资源约束创建
+
+**职责**：在 `initial` 阶段按插件声明的类别描述创建资源约束实例，并校验同一类别标识的一致性。
+
+**算法**：
+
+```
+for each transportSet in transportSets:
+    for each spec in transportSet->domainSpecs():
+        found = m_domains.find(spec->m_categoryId)
+        若 found 存在:
+            若 found->second->kind() != spec 的计量方式:
+                return Result{Status::InvalidArgument}
+            复用 found->second，不重复创建
+        否则:
+            domain = createDomain(spec, m_config)      // 按计量方式创建
+            若 domain 为空: return Result{Status::InvalidArgument}
+            m_domains[spec->m_categoryId] = domain
+    for each id in transportSet 支持的编号集合:
+        若 m_domains 中无 transportSet->categoryOf(id):
+            return Result{Status::InvalidArgument}
+return Result{}
+```
+
+**createDomain(spec, config)** 按 `DomainSpec` 的实际类型创建对应的资源约束实例，参数取自 spec，未指定的采用 `config` 中的类别资源默认参数：
+
+```
+若 spec 为 ByteDomainSpec:
+    windowSize    = spec->m_windowSize    ? spec->m_windowSize    : config.defaultWindowSize
+    maxPending    = spec->m_maxPending    ? spec->m_maxPending    : config.defaultMaxPending
+    resumePending = spec->m_resumePending ? spec->m_resumePending : config.defaultResumePending
+    maxPendingBytes = spec->m_maxPendingBytes ? spec->m_maxPendingBytes : config.defaultMaxPendingBytes
+    tokenRate     = spec->m_tokenRate     ? spec->m_tokenRate     : config.defaultTokenRate
+    tokenBurst    = spec->m_tokenBurst    ? spec->m_tokenBurst    : config.defaultTokenBurst
+    pacing        = spec->m_pacingInterval
+    return new ByteStreamDomain(categoryId, windowSize, maxPending,
+                                 resumePending, tokenRate, tokenBurst,
+                                 maxPendingBytes, pacing)
+
+若 spec 为 FrameDomainSpec:
+    windowSize = spec->m_windowSize ? spec->m_windowSize : config.defaultWindowSize
+    maxPending = spec->m_maxPending ? spec->m_maxPending : config.defaultMaxPending
+    resumePending = spec->m_resumePending ? spec->m_resumePending : config.defaultResumePending
+    frameInterval = spec->m_frameInterval
+    preserveOrder = spec->m_preserveOrder
+    maxBufferedFrames = spec->m_maxBufferedFrames
+    return new FrameDomain(categoryId, windowSize, maxPending,
+                            resumePending, frameInterval, preserveOrder,
+                            maxBufferedFrames)
+```
+
+同一类别标识由多个插件声明时，核心保留先创建的实例，后续插件复用该实例，从而让同类别通道共享一套配额。计量方式不同的类别标识不予复用，注册失败。
+
+### 15.5 类别内的公平分配
+
+同类别通道共享一套配额，靠两条规则保证不互相饿死：
+
+**规则一：待发队列按优先级分层**。类别队列内部按优先级分层，层内按截止期排序；紧急小报文优先于同类别的大批量报文出队。
+
+**规则二：单通道在途上限**。派发时统计各通道的在途数，单个通道的在途量达到上限后本拍不再为它取数据，其余名额留给其它通道。派发流程见 6.4 节，其中退回队列的分支会同时把待发计数加回。
+
+派发时按类别轮流取队列，任一类别都无法独占核心线程：
+
+```
+for each [categoryId, queue] in m_pending:
+    dispatch(categoryId, queue, m_domains[categoryId], now)
+```
+```
+
+### 15.6 与物理出口的关系
+
+模块不识别物理网卡，也不推断通道走哪块网卡。出口由操作系统的路由表按目的地址决定，应用无法可靠预知，多网卡、链路聚合与故障转移都会改变实际出口。
+
+物理网卡与物理总线的带宽分配由操作系统按设备整形承担。模块负责的是类别之间的逻辑隔离与类别内部的公平分配：某一类别的高流量不会耗尽另一类别的配额。

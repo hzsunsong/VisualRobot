@@ -86,6 +86,8 @@
 
 设备模块统一引用 `Io::Id`，不在 `Device` 命名空间内重复定义通道标识类型。设备模块通过 `IoLoop::open(Io::Id, Endpoint)` 与 `IoLoop::close(Io::Id)` 管理通道，通过 `onPush(Io::PushHandler)` 接收携带 `Io::Id` 的推送数据。`Io::Id → 设备对象` 的归属映射由设备实现骨架维护，通信模块不感知设备对象。
 
+设备的传输类别由通信库插件声明：TCP、UDP、WebSocket、ICMP 等归入网络类，CAN、串口、USB 等归入各自独立的类别。设备插件负责按业务语义选择传输方式与 `Io::Id`，不按具体传输方式分支决定流控行为。
+
 ### 2.3 实现约束
 
 | 约束 | 说明 |

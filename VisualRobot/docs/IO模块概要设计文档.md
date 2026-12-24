@@ -163,9 +163,8 @@ namespace Io
     static constexpr auto DEFAULT_MAX_TARGETS{10000};
     static constexpr auto DEFAULT_MISS_LIMIT{5};
     static constexpr auto DEFAULT_HEARTBEAT_INTERVAL{Duration{30000}};
-    static constexpr auto DEFAULT_BIZ_TOKEN_RATE{100};
-    static constexpr auto DEFAULT_BIZ_TOKEN_BURST{20};
-    static constexpr auto DEFAULT_SENDONLY_TOKEN_RATE{100};
+    static constexpr auto DEFAULT_TOKEN_RATE{100};
+    static constexpr auto DEFAULT_TOKEN_BURST{20};
     static constexpr auto DEFAULT_RX_QUEUE_BYTES{64 * 1024};
     static constexpr auto DEFAULT_RX_HIGH_WATERMARK{80};
     static constexpr auto DEFAULT_RX_LOW_WATERMARK{40};
@@ -177,6 +176,49 @@ namespace Io
 ```cpp
 namespace Io
 {
+    enum class DomainKind : uint8_t { Byte, Frame };
+
+    /**
+     * @brief Describes the resource constraints of one transport category.
+     */
+    class DomainSpec
+    {
+    public:
+        DELETE_CLASS_DEFAULT_OPERATION_V(DomainSpec);
+
+        Iid m_categoryId{};
+        int m_windowSize{0};             // 0 表示采用配置的默认值
+        std::size_t m_maxPending{0};     // 0 表示采用配置的默认值
+        std::size_t m_resumePending{0};  // 0 表示采用配置的默认值
+    };
+
+    /**
+     * @brief Describes the resource constraints of a byte-metered category.
+     */
+    class ByteDomainSpec : public DomainSpec
+    {
+    public:
+        DELETE_CLASS_DEFAULT_OPERATION_V(ByteDomainSpec);
+
+        std::size_t m_maxPendingBytes{0};
+        int m_tokenRate{0};
+        int m_tokenBurst{0};
+        Duration m_pacingInterval{};
+    };
+
+    /**
+     * @brief Describes the resource constraints of a frame-metered category.
+     */
+    class FrameDomainSpec : public DomainSpec
+    {
+    public:
+        DELETE_CLASS_DEFAULT_OPERATION_V(FrameDomainSpec);
+
+        Duration m_frameInterval{};
+        bool m_preserveOrder{true};
+        std::size_t m_maxBufferedFrames{0};
+    };
+
     enum class Status : uint32_t
     {
         Ok = 0,
@@ -215,20 +257,25 @@ namespace Io
 
     struct IoConfig
     {
-        int windowSize{DEFAULT_WINDOW_SIZE};
-        std::size_t maxPending{DEFAULT_MAX_PENDING};
-        std::size_t maxPendingBytes{DEFAULT_MAX_PENDING_BYTES};
-        std::size_t resumePending{DEFAULT_RESUME_PENDING};
+        // 全局调度策略：核心里全进程一份
         Duration maxQueueDelay{DEFAULT_MAX_QUEUE_DELAY};
         Duration agingThreshold{DEFAULT_AGING_THRESHOLD};
         Duration urgentMargin{DEFAULT_URGENT_MARGIN};
-        std::size_t maxRxBufferSize{DEFAULT_MAX_RX_BUFFER_SIZE};
-        int bizTokenRate{DEFAULT_BIZ_TOKEN_RATE};
-        int bizTokenBurst{DEFAULT_BIZ_TOKEN_BURST};
-        int sendOnlyTokenRate{DEFAULT_SENDONLY_TOKEN_RATE};
-        std::size_t rxQueueBytes{DEFAULT_RX_QUEUE_BYTES};
-        int rxHighWatermark{DEFAULT_RX_HIGH_WATERMARK};
-        int rxLowWatermark{DEFAULT_RX_LOW_WATERMARK};
+
+        // 传输类别资源默认参数：核心创建类别资源约束时采用，
+        // 插件声明的类别可覆盖其中的字段
+        int defaultWindowSize{DEFAULT_WINDOW_SIZE};
+        std::size_t defaultMaxPending{DEFAULT_MAX_PENDING};
+        std::size_t defaultResumePending{DEFAULT_RESUME_PENDING};
+        std::size_t defaultMaxPendingBytes{DEFAULT_MAX_PENDING_BYTES};
+        int defaultTokenRate{DEFAULT_TOKEN_RATE};
+        int defaultTokenBurst{DEFAULT_TOKEN_BURST};
+
+        // 通道接收资源默认参数：每个通道的接收缓冲与接收队列
+        std::size_t defaultMaxRxBufferSize{DEFAULT_MAX_RX_BUFFER_SIZE};
+        std::size_t defaultRxQueueBytes{DEFAULT_RX_QUEUE_BYTES};
+        int defaultRxHighWatermark{DEFAULT_RX_HIGH_WATERMARK};   // 占队列容量的百分比
+        int defaultRxLowWatermark{DEFAULT_RX_LOW_WATERMARK};     // 占队列容量的百分比
     };
 
     struct Version
@@ -341,11 +388,13 @@ namespace Io
         DELETE_CLASS_DEFAULT_OPERATION_V(IoTransportSet);
 
         virtual IoTransport *transport(Id id) = 0;
+        virtual Iid categoryOf(Id id) const = 0;
+        virtual const std::vector<const DomainSpec *> &domainSpecs() const = 0;
     };
 } // namespace Io
 ```
 
-`transport(id)` 是懒创建写缓存的非 const 指针例外。
+`transport(id)` 是懒创建写缓存的非 const 指针例外。`categoryOf(id)` 返回该通道所属传输类别的标识，使核心按类别路由资源约束而不感知具体传输方式。`domainSpecs()` 返回该插件声明的类别描述，每个描述对应一个类别标识；核心据此创建资源约束实例，插件不直接持有实例。
 
 ### 4.3 六个钩子接口
 
@@ -434,6 +483,7 @@ namespace Io
 
 ```cpp
 #include <optional>
+#include <vector>
 
 #include "io/endpoint.h"
 #include "io/io_def.h"
@@ -447,7 +497,8 @@ namespace Io
         DELETE_CLASS_DEFAULT_OPERATION_V(IoLoop);
 
         // 初始化
-        virtual Io::Result initial(const IoConfig &config, IoTransportSet *transportSet) = 0;
+        virtual Io::Result initial(const IoConfig &config,
+                                   const std::vector<IoTransportSet *> &transportSets) = 0;
 
         // 钩子注册：核心在流程中主动调用这六个入口注入的对象
         virtual void addFilter(IoFilter *filter) = 0;
@@ -495,14 +546,14 @@ namespace Io
 | 参数 | 传递方式 | 原因 |
 | --- | --- | --- |
 | `config` | `const IoConfig &` | 只读 |
-| `transportSet` | `IoTransportSet *` | 懒创建写缓存，需非 const |
+| `transportSets` | `const std::vector<IoTransportSet *> &` | 容器只读，元素指向各插件的传输集合，内部懒创建写缓存 |
 | `filter` / `observer` / `task` | 非 const 指针 | 钩子方法会修改自身状态 |
 | `codec` / `framer` | `const` 指针 | 两者方法均为 `const`，核心只读调用 |
 | `flowControl` | 非 const 指针 | 插件在 `pause`/`resume` 中修改连接状态 |
 | `capability` | 非 const 指针 | 能力对象需经非 const 的 `queryInterface` 取回 |
 | `endpoint` | `const Endpoint &` | 只读 |
 
-`open(id, endpoint)` 按 `Id` 定位传输对象并打开通道，返回 `Io::Result`；`close(id)` 关闭该通道并返回 `Io::Result`。一个 `Id` 对应一个独立的 `IoTransport`，同一上层对象可持有多个 `Id`。
+`open(id, endpoint)` 在全部 `transportSets` 中按 `Id` 定位所属传输集合并打开通道，返回 `Io::Result`；`close(id)` 关闭该通道并返回 `Io::Result`。一个 `Id` 对应一个独立的 `IoTransport`，同一上层对象可持有多个 `Id`。
 
 `request()` 返回值约定：入队成功返回包含有效 `requestId` 的 `std::optional`；入队被准入检查拒绝时，立即通过 `handler` 回调 `Backpressure`，返回空值。返回值不占用任何具体编号作为无效标记。
 
@@ -683,7 +734,7 @@ private:
 };
 ```
 
-核心持有三个桶：业务桶（`r₁`/`B₁`）、只发不收桶（`rₛ`）、心跳桶（速率按活跃数与周期动态设定）。
+令牌桶由字节流域持有，各类别独立计时与补充；核心另持有一个心跳桶（速率按活跃数与周期动态设定）。只发不收使用所属类别的配额，与请求-应答隔离。
 
 ### 5.6 接收队列
 
@@ -717,13 +768,14 @@ private:
 | `m_tasks` | `std::queue<std::function<void()>>` | 跨线程任务投递 |
 | `m_running` | `std::atomic<bool>` | 运行标志 |
 | `m_config` | `IoConfig` | 配置副本 |
-| `m_transportSet` | `IoTransportSet *` | 传输对象集合 |
+| `m_transportSets` | `std::vector<IoTransportSet *>` | 各插件的传输对象集合 |
+| `m_domains` | `std::map<Iid, TrafficDomain *>` | 传输类别对应的资源约束实例表 |
 | `m_orders` | `std::map<WireSeq, RequestId>` | 序号映射表 |
 | `m_inflight` | `std::vector<RequestContext>` | 在途请求 |
-| `m_pending` | 分层队列 | 待发请求 |
+| `m_pending` | `std::map<Iid, 分层队列>` | 按传输类别划分的待发请求 |
 | `m_contexts` | `std::unordered_map<RequestId, RequestContext>` | 请求上下文索引 |
 | `m_wheel` | `TimingWheel` | 时间轮 |
-| `m_bizBucket` / `m_sendOnlyBucket` / `m_heartbeatBucket` | `TokenBucket` | 三个令牌桶 |
+| `m_heartbeatBucket` | `TokenBucket` | 心跳令牌桶 |
 | `m_filters` | `std::vector<IoFilter *>` | Filter 链 |
 | `m_observers` | `std::vector<IoObserver *>` | 观察者列表 |
 | `m_tasks_hooks` | `std::vector<IoTask *>` | 周期任务列表 |
@@ -733,6 +785,143 @@ private:
 | `m_nextRequestId` / `m_nextWireSeq` | `std::atomic<RequestId>` / `std::atomic<WireSeq>` | 编号生成器 |
 | `m_pushHandler` | `PushHandler` | 推送回调，携带 `Id` 与数据 |
 | `m_rttSamples` | `std::deque<Duration>` | 最近的 RTT 采样，用于估算排出速率 |
+
+### 5.8 传输类别与资源约束域
+
+传输类别是插件声明的资源分组标识。同一类别内的全部通道共享一套资源约束，不同类别的配额相互独立。类别标识用 `Iid` 表示，核心只维护"类别标识 → 资源约束实例"的映射，不解释标识的含义。
+
+插件通过 `DomainSpec` 声明类别与计量方式，并可覆盖部分参数；核心据此创建资源约束实例，未被覆盖的参数采用 `IoConfig` 中的类别资源默认参数。这样参数集中可配，插件也不必重复实现配额逻辑。
+
+资源约束域按计量方式形成两层继承结构。基类只含所有域共有的成员，子类各自封闭本类特有的资源约束。
+
+```mermaid
+classDiagram
+    class TrafficDomain {
+        <<abstract>>
+        +id() const Iid
+        +kind() const DomainKind
+        +costOf(data) size_t
+        +tryAcquire(size, now) bool
+        +onSent(size, now) void
+        +onCompleted(size, now) void
+        +onReceive(data, now) void
+        +onEnqueued() void
+        +onDequeued() void
+        #m_id Iid
+        #m_windowSize int
+        #m_inflight size_t
+        #m_maxPending size_t
+        #m_pendingCount size_t
+        #m_resumePending size_t
+        #m_overloaded bool
+    }
+    class ByteStreamDomain {
+        -m_bucket TokenBucket
+        -m_maxPendingBytes size_t
+        -m_pendingBytes size_t
+        -m_rxBytes size_t
+        -m_pacingInterval Duration
+        -m_lastSent TimePoint
+    }
+    class FrameDomain {
+        -m_frameInterval Duration
+        -m_lastSent TimePoint
+        -m_preserveOrder bool
+        -m_maxBufferedFrames size_t
+    }
+    TrafficDomain <|-- ByteStreamDomain
+    TrafficDomain <|-- FrameDomain
+```
+
+```cpp
+namespace Io
+{
+    class TrafficDomain
+    {
+    public:
+        DELETE_CLASS_DEFAULT_OPERATION_V(TrafficDomain);
+
+        TrafficDomain(const Iid &id, int windowSize, std::size_t maxPending,
+                      std::size_t resumePending);
+
+        const Iid &id() const { return m_id; }
+
+        virtual DomainKind kind() const = 0;
+        virtual std::size_t costOf(const cxx::byte_array &data) const = 0;
+        virtual bool tryAcquire(std::size_t size, TimePoint now) = 0;
+        virtual void onSent(std::size_t size, TimePoint now) = 0;
+        virtual void onCompleted(std::size_t size, TimePoint now) = 0;
+        virtual void onReceive(const cxx::byte_array &data, TimePoint now) = 0;
+
+        void onEnqueued();
+        void onDequeued();
+
+    protected:
+        bool acquireWindow(std::size_t size, TimePoint now);
+
+        Iid m_id{};
+        int m_windowSize{0};
+        std::size_t m_inflight{0};
+        std::size_t m_maxPending{0};
+        std::size_t m_pendingCount{0};
+        std::size_t m_resumePending{0};
+        bool m_overloaded{false};
+    };
+
+    class ByteStreamDomain : public TrafficDomain
+    {
+    public:
+        DELETE_CLASS_DEFAULT_OPERATION_V(ByteStreamDomain);
+
+        ByteStreamDomain(const Iid &id, int windowSize, std::size_t maxPending,
+                         std::size_t resumePending,
+                         int tokenRate, int tokenBurst,
+                         std::size_t maxPendingBytes,
+                         Duration pacingInterval);
+
+        DomainKind kind() const override;
+        std::size_t costOf(const cxx::byte_array &data) const override;
+        bool tryAcquire(std::size_t size, TimePoint now) override;
+        void onSent(std::size_t size, TimePoint now) override;
+        void onCompleted(std::size_t size, TimePoint now) override;
+        void onReceive(const cxx::byte_array &data, TimePoint now) override;
+
+    private:
+        TokenBucket m_bucket;
+        std::size_t m_maxPendingBytes{0};
+        std::size_t m_pendingBytes{0};
+        std::size_t m_rxBytes{0};
+        Duration m_pacingInterval{};
+        TimePoint m_lastSent{};
+    };
+
+    class FrameDomain : public TrafficDomain
+    {
+    public:
+        DELETE_CLASS_DEFAULT_OPERATION_V(FrameDomain);
+
+        FrameDomain(const Iid &id, int windowSize, std::size_t maxPending,
+                    std::size_t resumePending,
+                    Duration frameInterval, bool preserveOrder,
+                    std::size_t maxBufferedFrames);
+
+        DomainKind kind() const override;
+        std::size_t costOf(const cxx::byte_array &data) const override;
+        bool tryAcquire(std::size_t size, TimePoint now) override;
+        void onSent(std::size_t size, TimePoint now) override;
+        void onCompleted(std::size_t size, TimePoint now) override;
+        void onReceive(const cxx::byte_array &data, TimePoint now) override;
+
+    private:
+        Duration m_frameInterval{};
+        TimePoint m_lastSent{};
+        bool m_preserveOrder{true};
+        std::size_t m_maxBufferedFrames{0};
+    };
+}
+```
+
+`TrafficDomain` 的 `costOf` 由子类解释：字节流域返回数据字节数，帧域恒返回 1。待发队列本身在核心侧（`m_pending` 以类别标识为键），域只持有待发**计数** `m_pendingCount`；核心在入队与出队时分别调用 `onEnqueued()` 与 `onDequeued()` 更新计数，使配额判定与队列状态同源。域实例由核心按类别标识持有：同一类别标识由多个插件声明时复用先创建的实例，实现同类通道共享配额；计量方式不同的类别标识不得共用实例，注册时校验并拒绝。
 
 ---
 
@@ -777,12 +966,19 @@ namespace IoBase
         DELETE_CLASS_DEFAULT_OPERATION_V(BaseTransportSet);
 
         Io::IoTransport *transport(Io::Id id) override;
+        Io::Iid categoryOf(Io::Id id) const override;
+        const std::vector<const Io::DomainSpec *> &domainSpecs() const override;
 
     protected:
         virtual Io::IoTransport *createTransport(Io::Id id) = 0;
 
+        void addCategory(Io::Id id, const Io::Iid &categoryId);
+        void addDomainSpec(const Io::DomainSpec *spec);
+
     private:
         std::map<Io::Id, std::unique_ptr<Io::IoTransport>> m_transports;
+        std::map<Io::Id, Io::Iid> m_categories;
+        std::vector<const Io::DomainSpec *> m_domainSpecs;
     };
 } // namespace IoBase
 ```
@@ -900,8 +1096,8 @@ namespace Io
 flowchart TD
     A["request() 入口<br/>记 requestDeadline<br/>生成 requestId"] --> B{"入队准入<br/>预估排队时间<br/>< 剩余预算?"}
     B -- 否 --> B1["handler 回调 Backpressure<br/>/返回空 optional"]
-    B -- 是 --> C["入队 pending<br/>写时间轮（Total）"]
-    C --> D{"有空闲槽位<br/>且令牌足够?"}
+    B -- 是 --> C["入队所属类别的 pending<br/>写时间轮（Total）"]
+    C --> D{"所属类别的<br/>窗口与配额是否足够?"}
     D -- 否 --> C
     D -- 是 --> E["出队<br/>检查 now ≥ requestDeadline ?"]
     E -- 是 --> E1["判 Timeout<br/>回调，不发送"]
@@ -930,8 +1126,8 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A["插件线程收到字节"] --> B["追加到接收队列"]
-    B --> C{"队列 ≥ 高水位?"}
+    A["插件线程收到字节"] --> B["追加到该通道的接收队列"]
+    B --> C{"队列字节 ≥ 容量 × 高水位?"}
     C -- 是 --> D["调 pause(id) 暂停读取"]
     C -- 否 --> E["批量投递到任务队列"]
     D --> E
@@ -986,15 +1182,15 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A["open(id, endpoint)"] --> B["transportSet->transport(id)<br/>按 Id 懒创建并缓存"]
+    A["open(id, endpoint)"] --> B["遍历 transportSets<br/>按 Id 找到所属集合并 transport(id)"]
     B --> C["transport->open(endpoint)"]
     C --> D{"打开成功?"}
-    D -- 是 --> E["注册 onData 回调<br/>捕获 id，转调 PushHandler(id, data)"]
+    D -- 是 --> E["按 categoryOf(id) 绑定资源约束域<br/>注册 onData 捕获 id，转调 PushHandler(id, data)"]
     D -- 否 --> F["返回失败 Result"]
 
-    G["close(id)"] --> H["transportSet->transport(id)"]
+    G["close(id)"] --> H["按 Id 找到所属集合与类别"]
     H --> I["transport->close()"]
-    I --> J["释放该通道的接收队列与背压状态<br/>其它通道不受影响"]
+    I --> J["释放该通道的接收队列与背压状态<br/>其它通道与类别不受影响"]
 ```
 
 ---
@@ -1040,7 +1236,7 @@ stateDiagram-v2
 | 阶段 | 调用 | 状态 |
 | --- | --- | --- |
 | 构造 | — | 未初始化 |
-| 初始化 | `initial(config, transportSet)` | 已配置，未启动 |
+| 初始化 | `initial(config, transportSets)` | 已配置，未启动 |
 | 启动 | `run()` | 运行中，核心线程已启动 |
 | 运行中 | — | 处理任务、调度、超时扫描 |
 | 停止 | `stop()` | 线程已退出 |
