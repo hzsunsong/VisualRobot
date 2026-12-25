@@ -5,18 +5,18 @@
 1. 文档说明
 2. 通用约定
 3. 时间轮详细设计
-4. 令牌桶详细设计
-5. 待发队列调度详细设计
+4. 类别参数表详细设计
+5. 待发队列详细设计
 6. 请求引擎详细设计
 7. 主循环详细设计
 8. 插件基类详细设计
-9. 心跳能力详细设计
+9. 在线状态能力详细设计
 10. 速率统计详细设计
-11. 接收队列详细设计
-12. 关键参数推导
+11. 接收缓冲详细设计
+12. 分类参数取值依据
 13. 边界条件与异常处理
 14. 测试要点
-15. 传输类别与资源约束域详细设计
+15. 传输类别与容量参数详细设计
 
 ---
 
@@ -218,208 +218,208 @@ entry.generation != context.generation  → 过期，丢弃
 
 ---
 
-## 4. 令牌桶详细设计
+## 4. 类别参数表详细设计
 
 ### 4.1 数据结构
 
 ```cpp
-class TokenBucket
+struct CategoryQuota
+{
+    Iid categoryId{};
+    int windowSize{0};                    // 在途窗口大小，本类别全部通道共享
+    std::size_t singleChannelInflightLimit{0};  // 单通道在途上限
+    std::size_t maxPending{0};            // 待发队列容量（包，短长两个队列之和）
+    std::size_t maxRxBufferBytes{0};      // 每通道接收缓冲容量（字节）
+    std::size_t shortReserve{0};          // 短预算类保底名额
+    std::size_t longReserve{0};           // 长预算类保底名额
+    std::size_t maxInflightTotal{0};      // 同时在途总量上限
+    CategoryQueues pending;               // 短长两个优先队列，见 5.1 节
+    std::size_t shortInflight{0};         // 短预算类在途数
+    std::size_t longInflight{0};          // 长预算类在途数
+};
+
+class CategoryTable
 {
 public:
-    TokenBucket(int rate, int burst);
+    explicit CategoryTable(const IoConfig &config);
 
-    bool tryAcquire(std::size_t count, TimePoint now);
-    void setRate(int rate);
+    const CategoryQuota &quota(const Iid &categoryId) const;
+    void registerCategory(const Iid &categoryId, std::size_t maxPending,
+                          std::size_t maxRxBufferBytes);
+
+    // 名额计算：见 6.4 节
+    std::size_t availableShort(const Iid &categoryId) const;
+    std::size_t availableLong(const Iid &categoryId) const;
+    std::size_t inflightTotal(const Iid &categoryId) const;
+
+    // 单通道上限判断
+    bool canSend(const Iid &categoryId, Id channelId) const;
+
+    // 在途计数：发出时加一，请求终结时减一
+    void onSent(const Iid &categoryId, Id channelId, BudgetClass budgetClass);
+    void onCompleted(const Iid &categoryId, Id channelId, BudgetClass budgetClass);
 
 private:
-    void refill(TimePoint now);
-
-    int m_rate;
-    int m_burst;
-    double m_tokens;
-    TimePoint m_lastRefill;
+    std::map<Iid, CategoryQuota> m_quotas;
 };
 ```
 
-### 4.2 构造函数
+### 4.2 容量取值
+
+核心按类别标识建立同构参数条目，容量取自 `IoConfig` 的具名变量：
+
+| 类别 | `maxPending` | `windowSize` | `maxRxBufferBytes` |
+| --- | --- | --- | --- |
+| 网络类 | 1024 | 10 | 65536 |
+| CAN 类 | 1024 | 10 | 8192 |
+| 串口类 | 512 | 10 | 16384 |
+| USB 类 | 512 | 10 | 16384 |
+
+单包上限按传输方式由插件通过 `IoTransportSet::maxPacketBytes(Id)` 声明，核心入口校验：TCP/WebSocket 65536 B、UDP/ICMP 1200 B、经典 CAN 8 B、CAN FD 64 B、串口 1024 B、USB 4096 B。
+
+**设计要点**：所有类别使用同一套规则，不区分计量方式，也不维护速率桶、字节水位与滞回状态；若要调整容量，只需修改 `io_def.h` 中对应的 `DEFAULT_*` 变量。接收缓冲容量不得小于该传输方式的单包上限，初始化时校验。
+
+### 4.3 保底名额与总量上限的推导
 
 ```
-m_rate = rate
-m_burst = burst
-m_tokens = burst          // 初始满桶，允许立即突发
-m_lastRefill = 当前时刻
+shortReserve     = round(windowSize × shortRequestRatio)   // 默认 round(10 × 0.4) = 4
+longReserve      = windowSize - shortReserve                // 默认 6
+maxInflightTotal = windowSize + shortReserve               // 默认 14
 ```
 
-**设计要点**：初始满桶，使模块刚启动时可以立即发出一批数据，与"允许短时突发"的目标一致。
+`shortRequestRatio` 是保底比例，默认 0.4，取值可配置。短预算类的保底小一些，因为短请求数量少、单个占用时间短；长预算类需要更多名额才能跑满带宽。
 
-### 4.3 refill
-
-**职责**：按经过的时间补充令牌。
-
-**算法**：
-
-```
-elapsed = now - m_lastRefill
-若 elapsed <= 0: return
-generated = elapsed.count() * m_rate / 1000.0
-m_tokens = min(m_burst, m_tokens + generated)
-m_lastRefill = now
-```
-
-**边界**：`rate` 为 0 时不产生令牌，`tryAcquire` 恒返回 false。
-
-### 4.4 tryAcquire
-
-**职责**：尝试消耗令牌。
-
-**参数**：`count` 需要消耗的令牌数，`now` 当前时刻。
-
-**返回**：令牌充足返回 true 并扣除；不足返回 false 且不扣除。
-
-**算法**：
-
-```
-refill(now)
-若 m_tokens < count:
-    return false
-m_tokens -= count
-return true
-```
-
-**设计要点**：不足时不扣除，避免部分扣减导致令牌凭空消失。
-
-**边界**：
-
-| 情况 | 处理 |
-| --- | --- |
-| `count` 超过桶容量 | 恒返回 false（单个包就超过总配额） |
-| `count` 为 0 | 返回 true，不消耗 |
-
-### 4.5 按字节计量
-
-业务令牌桶支持按包或按字节计量。按字节时 `count` 取数据包长度。此时桶容量应换算为字节数，`rate` 为字节/秒。两种计量方式不混用同一桶。
+`maxInflightTotal` 比窗口大一个保底量，是为"长任务先占满窗口、短请求随后到达"准备的：短请求用保底名额发出时，链路上最多多出 `shortReserve` 个包，上界有界。
 
 ---
 
-## 5. 待发队列调度详细设计
+## 5. 待发队列详细设计
 
 ### 5.1 数据结构
 
+每个传输类别维护两个优先队列，分别存放短预算类与长预算类请求：
+
 ```cpp
-class PendingQueue
+struct PendingComparator
+{
+    bool operator()(const RequestContext &left, const RequestContext &right) const
+    {
+        if (left.options.priority != right.options.priority)
+        {
+            return left.options.priority > right.options.priority;
+        }
+        return left.requestDeadline > right.requestDeadline;
+    }
+};
+
+class CategoryQueues
 {
 public:
-    explicit PendingQueue(std::size_t layerCount);
+    explicit CategoryQueues(std::size_t maxPending, double shortRatio);
 
-    void push(RequestContext &ctx);
-    bool pop(RequestContext &ctx, TimePoint now);
-    std::size_t size() const;
+    bool push(const RequestContext &ctx);
+    bool peek(BudgetClass budgetClass, RequestContext &ctx) const;
+    bool pop(BudgetClass budgetClass, RequestContext &ctx);
+    std::size_t pending(BudgetClass budgetClass) const;
+    std::size_t capacity(BudgetClass budgetClass) const;
 
 private:
-    std::size_t pickLayer(TimePoint now) const;
-
-    std::vector<std::vector<RequestContext>> m_layers;
+    std::size_t m_maxPending{0};
+    std::size_t m_shortCapacity{0};
+    std::size_t m_longCapacity{0};
+    std::priority_queue<RequestContext,
+                        std::vector<RequestContext>,
+                        PendingComparator> m_shortQueue;
+    std::priority_queue<RequestContext,
+                        std::vector<RequestContext>,
+                        PendingComparator> m_longQueue;
 };
 ```
 
-每层内部按 `requestDeadline` 升序排列，用小顶堆维护。
+核心按传输类别各持有一个 `CategoryQueues`，`m_pending` 以类别标识为键。两个队列的容量按保底比例拆分：
 
-核心按传输类别各持有一个 `PendingQueue`，`m_pending` 以类别标识为键。同类别的请求共享一个队列，队列内部仍按优先级分层，因此紧急小报文不会被同类别的大批量报文挤出队列。
+```
+shortCapacity = round(maxPending × shortRequestRatio)
+longCapacity  = maxPending - shortCapacity
+```
 
-### 5.2 push
+代入网络类：`maxPending = 1024`，`shortCapacity = 410`，`longCapacity = 614`。
 
-**职责**：把请求放入对应优先级层。
+### 5.2 排序键
+
+排序键是业务优先级与总预算截止时刻的组合：
+
+- **业务优先级**：`options.priority`，数值越小越优先，由调用方在提交时指定，默认 `DEFAULT_PRIORITY = 10`。它解决同类请求之间的先后问题，例如紧急指令排在普通查询之前。
+- **总预算截止时刻**：`requestDeadline`，优先级相同时先截止的先发。它保证同一优先级内不会有人被无限期推迟。
+
+因为是两个键的组合，出队顺序在同类内完全确定，不需要额外的排序规则。
+
+### 5.3 push
+
+**职责**：按预算类别入队；该类队列已满则拒绝。
 
 **算法**：
 
 ```
-layer = clamp(ctx.options.priority, 0, m_layers.size() - 1)
-m_layers[layer].push(ctx)      // 按 requestDeadline 插入有序位置
-```
-
-**边界**：`priority` 超出范围时钳制到最近的合法层，不报错——优先级是提示性参数，不应导致请求失败。
-
-### 5.3 pickLayer
-
-**职责**：选出本拍应当出队的层。
-
-**算法**：
-
-```
-// 第一步：老化提升
-for layer from 最低层 to 最高层:
-    若该层非空:
-        head = 该层队首
-        若 now - head.enqueueTime >= agingThreshold:
-            把 head 提升到上一层，继续检查新层的队首
-        else:
-            break
-
-// 第二步：紧急插队
-for layer from 最高层 to 最低层:
-    若该层非空:
-        head = 该层队首
-        若 head.requestDeadline - now < urgentMargin:
-            return 该层
-        break
-
-// 第三步：正常取最高非空层
-for layer from 最高层 to 最低层:
-    若该层非空:
-        return 该层
-return 无效层
-```
-
-**设计要点**：老化是持续提升——提升后要检查新层的队首，因为新层队首可能等待更久、更该被提升。紧急插队只检查最高非空层的队首，因为只有它才可能是全局最紧急的。
-
-### 5.4 pop
-
-**职责**：取出下一个应当发送的请求。
-
-**算法**：
-
-```
-layer = pickLayer(now)
-若 layer 无效: return false
-ctx = m_layers[layer].front()
-m_layers[layer].erase(begin)
+若 ctx.budgetClass == Short:
+    若 m_shortQueue.size() >= shortCapacity: return false
+    m_shortQueue.push(ctx)
+否则:
+    若 m_longQueue.size() >= longCapacity: return false
+    m_longQueue.push(ctx)
 return true
 ```
 
-### 5.5 入队准入
+**设计要点**：满则丢弃新包。请求-应答场景由调用方将 `false` 转为 `Backpressure` 回调；只发不收场景直接丢弃。
 
-**职责**：在入队前判断请求是否还有希望按时完成，以及类别队列是否还有余量。
+### 5.4 pop
+
+**职责**：从指定预算类别的队列取出堆顶请求。
 
 **算法**：
 
 ```
-domain = m_domains[ctx.categoryId]
+若 budgetClass == Short:
+    若 m_shortQueue.empty(): return false
+    ctx = m_shortQueue.top()
+    m_shortQueue.pop()
+    return true
+否则:
+    若 m_longQueue.empty(): return false
+    ctx = m_longQueue.top()
+    m_longQueue.pop()
+    return true
+```
 
-// 滞回判定：队列满后进入过载态，需回落到恢复水位才重新接受
-若 domain.pendingCount >= domain.maxPending:
-    domain.overloaded = true
+**作废请求的处理**：请求被取消时把 `state` 置为 `Canceled`，不从中途删除。出队时若取出的请求状态为 `Canceled`，直接丢弃并继续取下一个。堆不支持 O(1) 的任意删除，用作废标记避免退化成线性扫描。
+
+### 5.5 入队准入
+
+**职责**：校验单包长度、判定预算类别并尝试入队。
+
+**算法**：
+
+```
+set = 在 m_transportSets 中查找拥有 ctx.id 的传输集合
+limit = set->maxPacketBytes(ctx.id)
+若 ctx.data.size() > limit:
     return 拒绝（Backpressure）
-若 domain.overloaded:
-    若 domain.pendingCount > domain.resumePending:
-        return 拒绝（Backpressure）
-    domain.overloaded = false
 
-// 排队时间估算
-μ = domain.windowSize / rttAverage             // 所属类别的窗口排出速率
-estimatedWait = domain.pendingCount / μ
-若 now + estimatedWait >= ctx.requestDeadline:
+budget = ctx.options.timeout × (ctx.options.maxRetries + 1)
+若 budget <= m_config.longRequestBudget:
+    ctx.budgetClass = Short
+否则:
+    ctx.budgetClass = Long
+
+queues = m_pending[set->categoryOf(ctx.id)]
+若 !queues.push(ctx):
     return 拒绝（Backpressure）
 return 接受
 ```
 
-**设计要点**：
-
-- 排队时间计入总预算（见 6.3 节），所以排到队也来不及的请求应当在入口拒绝，而不是占用队列空间再超时。
-- 滞回避免阈值附近的反复启停：队列达到上限后进入过载态，即使长度降到上限之下，只要还没回落到恢复水位就继续拒绝；回落到恢复水位以下才恢复接收。恢复水位取上限的一半，见 12.2 节。
-- 待发计数由域持有，核心在真正入队与出队时分别调用 `onEnqueued()` 与 `onDequeued()` 更新，使配额判定与队列状态同源。
+**设计要点**：准入条件只有三条——单包不超限、预算类别可判定、该类别队列未满。不做排队时间估算，也不维护过载态与恢复水位；派发时若请求已超总预算，直接终结，见 6.4 节。
 
 ---
-
 ## 6. 请求引擎详细设计
 
 ### 6.1 职责划分
@@ -445,18 +445,15 @@ ctx.id = 通道编号
 ctx.options = 请求选项
 ctx.handler = 完成回调
 ctx.requestDeadline = now + timeout × (maxRetries + 1)
-ctx.enqueueTime = now
 ctx.state = Pending
 
-// 准入检查（判定过程见 5.5 入队准入）
+// 准入检查（判定过程见 5.4 入队准入）
 若 !admitToPending(ctx, now):
     handler(requestId, Result{Status::Backpressure}, {})
     return 空 optional
 
 // 登记入队
 写入 m_contexts
-推入所属类别的 pending 层
-domain.onEnqueued()                          // 待发计数加一
 向时间轮登记 Total 条目（deadline = requestDeadline, generation = ++ctx.generation）
 return ctx.requestId
 ```
@@ -485,63 +482,86 @@ return ctx.requestId
 **算法**：
 
 ```
-for each [categoryId, queue] in m_pending:
-    domain = m_domains[categoryId]
-    若 queue 为空: continue
-    若 domain 的在途窗口已满: continue      // 快速路径：本轮不取，窗口释放后再取
+for each [categoryId, queues] in m_pending:
+    quota = m_categories.quota(categoryId)
 
-    ctx = queue.pop(now)
-    若未取到: continue
-    domain.onDequeued()                       // 待发计数减一
+    // 名额计算：统计本类别两个预算类别的在途数与排队数
+    shortInUse   = 本类别在途中短预算类的数量
+    longInUse    = 本类别在途中长预算类的数量
+    shortQueued  = queues.pending(Short)
+    longQueued   = queues.pending(Long)
 
-    // 单通道在途上限：防止一个通道独占整类配额
-    若该 ctx 所属通道的在途数 >= 单通道在途上限:
-        queue.push(ctx)
-        domain.onEnqueued()                    // 退回队列，计数加回
-        continue
+    shortAvailable = max(0, quota.shortReserve - shortInUse)
+                    + max(0, (windowSize - quota.shortReserve) - longInUse - longQueued)
+    longAvailable  = max(0, quota.longReserve - longInUse)
+                    + max(0, quota.shortReserve - shortInUse - shortQueued)
 
-    // 第一次超时检查：总预算与队列等待上限
-    若 now >= ctx.requestDeadline:
-        终结(ctx, Status::Timeout)
-        continue
-    若 now - ctx.enqueueTime >= m_config.maxQueueDelay:
-        终结(ctx, Status::Timeout)
-        continue
+    // 总量约束
+    若 shortInUse + longInUse >= quota.maxInflightTotal:
+        shortAvailable = 0
+        longAvailable = 0
 
-    // 准备发送
-    ctx.wireSeq = 生成线上序号
-    m_orders[ctx.wireSeq] = ctx.requestId
-    data = 原始数据副本
-    codec.encode(data, ctx.wireSeq)
+    // 派发顺序：先长预算队列，后短预算队列
+    for budgetClass in [Long, Short]:
+        available = (budgetClass == Long) ? longAvailable : shortAvailable
+        while available > 0:
+            ctx = queues.peek(budgetClass)          // 只看不取
+            若未取到: break
+            若 ctx.state == Canceled:                // 作废请求，出队丢弃
+                queues.pop(budgetClass, ctx)
+                continue
+            若 ctx.awaitsReply 且 ctx.requestDeadline <= now:   // 已超总预算
+                queues.pop(budgetClass, ctx)
+                终结(ctx, Status::Timeout)
+                continue
+            若 该 ctx 所属通道的在途数 >= m_config.singleChannelInflightLimit:
+                break                               // 本拍不再为该通道取数
+            queues.pop(budgetClass, ctx)
+            发送单个请求(ctx)                        // 见下方算法
+            若 budgetClass == Long:
+                longAvailable -= 1
+                longInUse += 1
+            否则:
+                shortAvailable -= 1
+                shortInUse += 1
+            若 shortInUse + longInUse >= quota.maxInflightTotal:
+                break
+```
 
-    // 字节变换
-    for filter in m_filters:
-        data = filter.onSend(data)
+**发送单个请求**：
 
-    // 第二次超时检查
-    若 now >= ctx.requestDeadline:
-        终结(ctx, Status::Timeout)
-        continue
+```
+data = 原始数据副本
+ctx.wireSeq = 生成线上序号          // 每次发送都有唯一序号
+若 ctx.awaitsReply:
+    m_orders[ctx.wireSeq] = ctx.requestId     // 只有等待应答的才登记映射
+codec.encode(data, ctx.wireSeq)
 
-    cost = domain.costOf(data)
-    若 !domain.tryAcquire(cost, now):
-        退回所属类别的待发队列
-        domain.onEnqueued()                    // 退回队列，计数加回
-        continue
+for filter in m_filters:
+    data = filter.onSend(data)
 
-    // 发送
-    result = transport(ctx.id).send(data)
-    若 result 失败:
+// 第二次超时检查：编码与加密消耗的时间也算进总预算
+若 ctx.awaitsReply 且 now >= ctx.requestDeadline:
+    清理 m_orders 中该 wireSeq
+    终结(ctx, Status::Timeout)
+    return
+
+result = transport(ctx.id).send(data)
+若 result 失败:
+    若 ctx.awaitsReply:
         清理 m_orders 中该 wireSeq
         终结(ctx, Status::SendFailed)
-        continue
+    否则:
+        记录日志                    // 只发不收没有回调出口
+    return
 
-    domain.onSent(cost, now)
-    // 登记在途
-    ctx.attemptDeadline = min(now + timeout, ctx.requestDeadline)
-    ctx.state = Inflight
-    写入 m_inflight
-    向时间轮登记 Attempt 条目（deadline = ctx.attemptDeadline, generation = ++ctx.generation）
+若 ctx.awaitsReply 为 false:
+    return                          // 不记 orders，不占名额，不进时间轮
+
+ctx.attemptDeadline = min(now + timeout, ctx.requestDeadline)
+ctx.state = Inflight
+写入 m_inflight
+向时间轮登记 Attempt 条目（deadline = ctx.attemptDeadline, generation = ++ctx.generation）
 ```
 
 **边界**：
@@ -550,9 +570,12 @@ for each [categoryId, queue] in m_pending:
 | --- | --- |
 | 编码失败 | 视为发送失败，回调 `SendFailed` |
 | 发送失败 | 不重传，直接回调 `SendFailed`——发送失败是本地错误，不是"发出没回应" |
-| 所属类别配额不足 | 本拍不派发，等下一拍；其它传输类别不受影响 |
+| 所属类别名额不足 | 本拍不派发，等名额释放；其它传输类别不受影响 |
+| 同时在途达到总量上限 | 两类都暂停发送，等在途减少 |
+| 取出的是已取消的请求 | 直接丢弃，继续取下一个 |
+| 堆顶请求所属通道已达单通道上限 | 本拍不再为该通道取数，其余名额留给同类别其它通道 |
 | 通道未打开 | `send` 返回失败，走 `SendFailed` 分支 |
-
+| 排队期间总预算耗尽 | 出队时不发送，直接回调 `Timeout` |
 ### 6.5 应答匹配
 
 **输入**：收到的数据。
@@ -573,7 +596,6 @@ requestId = m_orders[seq]
 ctx = m_contexts[requestId]
 ctx.state = Completed
 ctx.generation += 1                  // 使轮中旧条目失效
-sampleRtt(now - ctx.sendTime)        // 采集一次 RTT 样本
 handler(requestId, Result{Status::Ok}, frame)
 终结(ctx, Status::Ok)
 ```
@@ -585,15 +607,18 @@ handler(requestId, Result{Status::Ok}, frame)
 **算法**：
 
 ```
+wasInflight = (ctx.state == Inflight)
 ctx.state = 终态
 ctx.generation += 1                   // 使轮中所有旧条目失效
+若 wasInflight:
+    归还所属类别的在途名额（按预算类别分别计数）
 从 m_inflight 移除
 从 m_contexts 移除
 删除 m_orders 中所有 value == ctx.requestId 的项
 触发一次派发（补位）
 ```
 
-**设计要点**：`m_orders` 按 `requestId` 批量删除而非按 `wireSeq` 单条删除——重传会留下多个 `wireSeq` 指向同一请求，必须一次删干净，否则会误匹配。
+**设计要点**：`m_orders` 按 `requestId` 批量删除而非按 `wireSeq` 单条删除——重传会留下多个 `wireSeq` 指向同一请求，必须一次删干净，否则会误匹配。归还名额只针对真正处于在途状态的请求：发送前就失败的请求从未占用名额，不能多减一次，否则计数会越减越大。
 
 ### 6.7 超时处理
 
@@ -650,25 +675,28 @@ ctx.generation += 1
 **算法**：
 
 ```
-now = 当前时刻
-若 sendOnly 令牌不足:
+set = 在 m_transportSets 中查找拥有 id 的传输集合
+若 data.size() > set->maxPacketBytes(id):
     通知观察者 onBackpressure
     return
-消耗 sendOnly 令牌
-ctx.wireSeq = 生成线上序号
-data = 原始数据副本
-codec.encode(data, ctx.wireSeq)
-for filter in m_filters:
-    data = filter.onSend(data)
-transport(id).send(data)
-不记 orders，不进 inflight，不进时间轮
+ctx.budgetClass = 按总预算判定（与请求-应答同一规则）
+ctx.awaitsReply = false           // 不等应答，不判超时，不占名额
+ctx.requestId = 生成唯一编号        // 便于取出原始数据时按编号索引
+queues = m_pending[set->categoryOf(id)]
+若 !queues.push(ctx):
+    通知观察者 onBackpressure
+    return
 ```
+
+只发不收的数据进入所属类别对应预算类别的待发队列，由派发流程统一取出并发送；`awaitsReply` 为 `false`，因此不记 `orders`，不占在途名额，不进 `inflight`，不进时间轮，派发时也不判总预算。队列满时静默丢弃。
+
+**为什么只发不收也要排队**：排队意味着它与业务数据共享同一个有界的入口，业务拥塞时不会被这类数据无限堆积。真正需要"立即发出"的场景用直发通道，见 6.11 节。
 
 **边界**：发送失败无回调出口（该场景本就没有回调），仅记录日志。
 
 ### 6.10 单通道在途上限
 
-同类别通道共享一套在途窗口。为防止单个通道占满整类配额，统计在途请求中属于该通道的数量，单通道达到上限后本拍不再为它取数据，其余名额留给同类别其它通道。
+同类别通道共享一套在途名额。为防止单个通道占满整类名额，统计在途请求中属于该通道的数量，单通道达到上限后本拍不再为它取数据，其余名额留给同类别其它通道。
 
 **算法**：
 
@@ -677,7 +705,40 @@ transport(id).send(data)
 若已达单通道上限: 该通道本拍不派发
 ```
 
-单通道上限由类别资源约束给出，见 15.5 节。
+单通道上限由配置给出，默认取在途窗口的一半。
+
+### 6.11 直发
+
+**职责**：不排队地发送一个数据包，供保活探针、订阅握手等低频报文使用。
+
+**算法**：
+
+```
+post 到核心线程执行：
+    set = 在 m_transportSets 中查找拥有 id 的传输集合
+    若 set 为空: return Result{Status::InvalidArgument}
+    若 data.size() > set->maxPacketBytes(id):
+        return Result{Status::Backpressure}
+    transport = set->transport(id)
+    若 transport 为空: return Result{Status::InvalidArgument}
+
+    // 每通道频率上限
+    counter = m_directCounters[id]
+    若 m_config.directSendMaxPerSecond > 0:
+        若 now - counter.windowStart >= 1 秒:
+            counter.windowStart = now
+            counter.count = 0
+        若 counter.count >= m_config.directSendMaxPerSecond:
+            通知观察者 onBackpressure(id)
+            return Result{Status::Backpressure}
+        counter.count += 1
+
+    result = transport->send(data)
+    若 result 失败: return result
+    return Result{}
+```
+
+**设计要点**：直发不进入待发队列、不占用在途名额、不等待应答，因此业务拥塞时探活报文仍能发出；底层写入失败即丢弃，不重传、不排队。频率上限按固定窗口计数，窗口起点为当前秒；上限配置为 0 表示不限制。
 
 ---
 
@@ -739,14 +800,17 @@ post 到核心线程执行：
     若 set 为空: return Result{Status::InvalidArgument}
     transport = set->transport(id)
     若 transport 为空: return Result{Status::InvalidArgument}
-    domain = m_domains[set->categoryOf(id)]
-    若 domain 为空: return Result{Status::InvalidArgument}
+    categoryId = set->categoryOf(id)
+    quota = m_categories.quota(categoryId)
+    若 quota 为空: return Result{Status::InvalidArgument}
+    若 quota.maxRxBufferBytes < set->maxPacketBytes(id):
+        return Result{Status::InvalidArgument}
     transport->onData([this, id](const byte_array &data) {
         this->onData(id, data)
     })
     result = transport->open(endpoint)
     若 result 成功:
-        初始化该 id 的接收队列与背压状态
+        初始化该 id 的 ReceiveBuffer（容量 = quota.maxRxBufferBytes）
     return result
 ```
 
@@ -772,8 +836,7 @@ post 到核心线程执行：
     transport = set->transport(id)
     若 transport 为空: return Result{Status::InvalidArgument}
     result = transport->close()
-    清除该 id 的接收队列与背压状态
-    清除该 id 的接收数据投递任务标记
+    清除该 id 的接收缓冲与接收数据投递任务标记
     return result
 ```
 
@@ -783,7 +846,7 @@ post 到核心线程执行：
 | --- | --- |
 | 通道未打开 | 返回 `Disconnected` |
 | 关闭时该通道仍有在途请求 | 已登记的请求按各自总预算走超时或发送失败路径，不因通道关闭而跳过回调 |
-| 关闭一个通道 | 其它 `id` 的 `IoTransport`、接收队列、背压状态与在途请求不受影响 |
+| 关闭一个通道 | 其它 `id` 的 `IoTransport`、接收缓冲与在途请求不受影响 |
 
 ### 7.5 接收数据的投递
 
@@ -792,36 +855,33 @@ post 到核心线程执行：
 ```
 onData(id, data):        // 插件线程调用，闭包捕获了 id
     拷贝 data
-    推入 id 对应的接收队列
-    若队列字节数 ≥ 队列容量 × defaultRxHighWatermark%:
-        调 flowControl.pause(id)
+    缓冲 = id 对应的 ReceiveBuffer
+    若 !缓冲.append(data):
+        调 flowControl.onOverload(id)
+        return                    // 丢弃本次到达的数据
     批量投递任务到核心任务队列
 ```
 
 **设计要点**：插件线程不解析数据，只拷贝与投递。批量投递而非逐包投递，减少任务数量。注册 `IoTransport::onData(DataHandler)` 时捕获 `id`，使插件线程无需感知通道归属，核心仍按 `Id` 区分数据。
 
-接收队列是**每通道一个**，队列容量取自 `defaultRxQueueBytes`；高低水位取自 `defaultRxHighWatermark` 与 `defaultRxLowWatermark`，按队列容量的**百分比**表示。只对网络类传输有意义；按帧收发的传输不具备"暂停读取回传压力"的链路，其接收约束由所属资源约束域的帧数缓冲上限承担，见 15.3。
+接收缓冲是**每个 `IoTransport` 一个**，容量取自所属类别的 `maxRxBufferBytes`；所有类别采用同样的满则丢弃规则，不区分字节流与按帧收发，也没有高低水位与暂停读取。
 
-### 7.6 接收队列的取出
+### 7.6 接收缓冲的取出
 
 **算法**：
 
 ```
 handleData(id):          // 核心线程
-    循环直到队列为空或达到单拍处理上限:
-        从接收队列取出一条数据
+    循环直到待处理数据为空或达到单拍处理上限:
+        从 id 对应的接收缓冲取出已追加的数据
         追加到传输对象的 m_rxBuffer
-        若 m_rxBuffer.size() > defaultMaxRxBufferSize:
-            清空 m_rxBuffer 并记录错误
         frames = framer.split(m_rxBuffer, frames, consumed)
         擦除已消费字节
         for each frame:
             走应答匹配或推送路径
-    若队列字节数 ≤ 队列容量 × defaultRxLowWatermark%:
-        调 flowControl.resume(id)
 ```
 
-高低水位之间留出间隔，避免队列在阈值附近反复暂停与恢复。
+`m_rxBuffer` 只保存尚未切出完整帧的半包，其长度上界由单包上限决定；完整帧切出后立即交由后续流程处理。
 
 ### 7.7 停止
 
@@ -844,7 +904,7 @@ cleanup():
     清空 m_tasks
     清空 m_contexts / m_orders / m_inflight / m_pending
     清空能力表与钩子容器（只清指针，不销毁对象——对象归调用方所有）
-    m_transportSet = nullptr
+    m_transportSets.clear()
 ```
 
 ---
@@ -923,7 +983,9 @@ for each frame:
 
 ---
 
-## 9. 心跳能力详细设计
+## 9. 在线状态能力详细设计
+
+在线状态能力属于上层业务，实现放在 `IoCapacities` 工程中，核心不内置任何探活代码。本章说明它的内部算法与参数推导。
 
 ### 9.1 目标管理
 
@@ -943,48 +1005,118 @@ for each frame:
 
 **设计要点**：移除不触发离线回调——目标在执行长任务时不是掉线。
 
-### 9.2 分批发送
+### 9.2 参数推导
+
+探活只有两个业务输入：发送周期与判离线次数。其余时间参数由一个函数统一推导，避免周期变更后各处参数失配。
+
+```cpp
+Io::HeartbeatTiming Io::deriveHeartbeatTiming(const Duration interval, const int missLimit)
+{
+    HeartbeatTiming timing{};
+
+    const auto upper{std::max<std::int64_t>(
+        1, std::min<std::int64_t>(
+            HEARTBEAT_TIMEOUT_MAX.count(),
+            interval.count() - HEARTBEAT_TICK.count()))};
+    const auto lower{std::min<std::int64_t>(
+        HEARTBEAT_TIMEOUT_MIN.count(), upper)};
+    const auto raw{static_cast<std::int64_t>(
+        interval.count() * HEARTBEAT_TIMEOUT_RATIO)};
+    timing.timeout = Duration{std::clamp<std::int64_t>(raw, lower, upper)};
+
+    timing.tolerance = interval * std::max(1, missLimit);
+
+    const auto perSecond{1000 / std::max<std::int64_t>(interval.count(), 1)};
+    timing.directSendLimit = static_cast<int>(
+        std::max<std::int64_t>(1, perSecond * 2));
+
+    return timing;
+}
+```
+
+| 输出 | 推导方式 | 作用 |
+| --- | --- | --- |
+| `timeout` | `0.6 × 周期`，限幅在 200 ms ~ 3000 ms，且严格小于周期 | 判定单次探针的应答是否有效 |
+| `tolerance` | `周期 × 判离线次数` | 判定多久没有存活证据算掉线 |
+| `directSendLimit` | `2 × 每秒基准次数`，基准为 `1000 / 周期` | 限制本通道的直发速率 |
+
+三条约束的由来：
+
+- 超时必须小于周期，否则本次探针还没判失败，下一次已经发出，同一目标会出现多次在途，漏答计数随之错位；
+- 超时必须大于典型往返时延与对端处理时间，否则健康设备被误记漏答，因此取 200 ms 为下限；
+- 周期调大时单次判定不无限拉长，因此取 3000 ms 为上限。
+
+直发上限取基准速率的两倍：一倍余量留给抖动（探针刚发出、紧接一次重发），再高即为异常流量。代入默认周期 1000 ms、判离线 3 次：`timeout = 600 ms`、`tolerance = 3000 ms`、`directSendLimit = 2`。
+
+### 9.3 探活策略
+
+策略只负责产生存活证据，判定与通知由能力统一承担。
+
+```cpp
+class HeartbeatProbe
+{
+public:
+    DELETE_CLASS_DEFAULT_OPERATION_V(HeartbeatProbe);
+
+    void setEvidenceHandler(std::function<void(Id, const TimePoint &)> handler);
+
+    virtual void start(Id id, const Endpoint &endpoint) = 0;
+    virtual void stop(Id id) = 0;
+    virtual void probe(Id id, const TimePoint &now) = 0;
+
+protected:
+    void reportEvidence(Id id, const TimePoint &now);
+
+private:
+    std::function<void(Id, const TimePoint &)> m_evidenceHandler;
+};
+```
+
+策略只对**一个目标**发起一次探活；证据由策略通过 `reportEvidence` 交回能力，能力据此清零漏答计数。
+
+三种内置策略：
+
+| 策略 | probe 的动作 | 证据来源 |
+| --- | --- | --- |
+| 请求-应答式 | 调用 `sendDirect` 发送探针 | 收到该通道的应答数据 |
+| 订阅推送式 | 不发送，`start` 时订阅一次 | 服务端定时推送的数据 |
+| 周期扫描式 | 发起查询或设备枚举 | 查询成功返回结果 |
+
+策略自身也要遵守直发上限：每次发送前检查本通道本秒的直发次数，达到上限则跳过本次发送，并把该目标记为一次漏答。
+
+### 9.4 分批发送
 
 **tick**：
 
 ```
-若 m_enabled 为 false: return
 now = 当前时刻
 
-// 计算槽数与批大小
-slots = max(1, m_interval.count() / tickInterval.count())
-batchSize = max(1, ceil(m_targets.size() / slots))
-
-// 按槽分组
-groups[slots] = 空
-for each target:
-    groups[hash(id) % slots].push(target)
-
-// 本拍只处理部分槽
+// 槽分组在目标列表变化时预建，不在每拍重建
 当前槽 = hash(当前时刻) % slots
-选出本拍要处理的 batchSize 个槽
-for each 槽 in 选中:
-    for each target in 该槽:
-        若 target.missed >= m_missLimit:
-            若 target.online:
-                target.online = false
-                回调 onlineHandler(id, false)
-            continue
-        // 发送心跳
-        若心跳令牌不足: break
-        取心跳令牌
-        发出心跳包
-        target.missed += 1
+for each 目标下标 in groups[当前槽]:
+    target = m_targets[目标下标]
+    若 target.missed >= m_missLimit:
+        若 target.online:
+            target.online = false
+            回调 onlineHandler(id, false)
+        continue
+    m_probe->probe(target.id, now)      // 由策略完成本次探活
+    target.lastSendTime = now
+    target.missed += 1
 ```
 
-**设计要点**：按槽分组使同一目标的心跳周期稳定，不会因其它目标加入而抖动。
+**设计要点**：按槽分组使同一目标的探活周期稳定，不会因其它目标加入而抖动。默认周期 1000 ms、`Δ = 1 ms` 时 `slots = 1000`，一万台目标每拍处理 10 个。
 
-### 9.3 心跳应答的处理
+分组必须在目标列表变化时预建。若每拍遍历全部目标重新分组，一万目标每秒要遍历一千万次，开销不可接受；预建后每拍只处理当前槽的约 10 个目标。
+
+分组中保存的是**目标下标**而不是目标副本：副本会让分组里的漏答计数与目标列表脱节，计数永远清不掉。
+
+### 9.5 存活证据的处理
 
 **算法**：
 
 ```
-收到心跳应答:
+收到存活证据（应答、推送或扫描结果）:
     target = 查找 id
     若不存在: return
     target.missed = 0
@@ -993,12 +1125,9 @@ for each 槽 in 选中:
         回调 onlineHandler(id, true)
 ```
 
-### 9.4 数据收发触发的在线状态
-
-数据正常收发也视为在线。实现方式：心跳能力订阅 `IoObserver` 的 `onSent` / `onReceived` 事件，在其中把对应目标的 `missed` 清零。
+正常业务数据收发同样作为存活证据：能力订阅 `IoObserver` 的 `onSent` 与 `onReceived` 事件，在其中清零对应目标的 `missed`。
 
 ---
-
 ## 10. 速率统计详细设计
 
 ### 10.1 采集
@@ -1041,132 +1170,136 @@ now = 当前时刻
 
 **设计要点**：采用固定窗口而非滑动窗口，实现简单、开销小。窗口切换时整体清零再统计。
 
-### 10.3 容量限流
+### 10.3 容量约束
 
-**设计要点**：若按字节计量令牌桶，包长超过桶容量时永远无法发送。因此按字节计量时，桶容量必须大于等于最大允许包长。
+**设计要点**：接收缓冲容量必须大于等于该传输方式的单包上限，否则一个合法的最大包也无法完整接收；超过单包上限的提交在入口即被拒绝，不进入队列。
 
 ---
 
-## 11. 接收队列详细设计
+## 11. 接收缓冲详细设计
 
 ### 11.1 数据结构
 
 ```cpp
-class ReceiveQueue
+class ReceiveBuffer
 {
 public:
-    explicit ReceiveQueue(std::size_t capacity);
+    explicit ReceiveBuffer(std::size_t capacity);
 
-    void push(const cxx::byte_array &data);
-    bool pop(cxx::byte_array &data);
-    std::size_t bytes() const;
-    bool empty() const;
+    bool append(const cxx::byte_array &data);
+    void consume(std::size_t bytes);
+    std::size_t size() const;
 
 private:
     std::size_t m_capacity;
-    std::deque<cxx::byte_array> m_items;
-    std::size_t m_bytes;
+    cxx::byte_array m_buffer;
+    std::size_t m_pendingBytes;
 };
 ```
 
-接收队列是**每通道一个**，容量取自配置中的通道接收资源默认参数 `defaultRxQueueBytes`。
+接收缓冲是**每个 `IoTransport` 一个**，容量取自所属类别的 `maxRxBufferBytes`；通道打开时校验其不小于该传输方式的单包上限。
 
-### 11.2 push
-
-**算法**：
-
-```
-m_items.push_back(data)
-m_bytes += data.size()
-若 m_bytes > m_capacity:
-    // 溢出：丢弃最旧的一条
-    oldest = m_items.front()
-    m_bytes -= oldest.size()
-    m_items.pop_front()
-```
-
-**设计要点**：丢弃最旧、保留最新。遥测类数据新鲜度比完整性重要。
-
-### 11.3 pop
+### 11.2 append
 
 **算法**：
 
 ```
-若 m_items 为空: return false
-data = m_items.front()
-m_items.pop_front()
-m_bytes -= data.size()
+若 m_pendingBytes + data.size() > m_capacity:
+    return false                      // 满则丢弃本次到达的数据
+m_buffer.append(data)
+m_pendingBytes += data.size()
 return true
 ```
 
+**设计要点**：丢弃新到达的数据，保持已接收数据不被覆盖。所有类别采用同一规则，不设高低水位，也不暂停读取。
+
+### 11.3 consume
+
+**算法**：
+
+```
+consume(bytes):
+    m_buffer.erase 前 bytes 字节
+    m_pendingBytes = max(0, m_pendingBytes - bytes)
+```
+
+核心线程取出数据并完成分帧后调用，释放已消费字节占用的空间。
+
 ---
 
-## 12. 关键参数推导
+## 12. 分类参数取值依据
 
-### 12.1 RTT 与排出速率
+所有容量与上限均集中定义在 `io_def.h` 的 `DEFAULT_*` 变量中，可按现场实测调整。取值分两类来源：行业标准或主流中间件默认值，以及按物理约束与工程公式推导的折中值。
 
-**RTT**（Round-Trip Time，往返时间）指一个包从发出到收到对端应答所经历的时间，类似寄信到收到回信的时长。
+### 12.1 单包上限 `L`
 
-**RTT 的获取**：核心在每次请求发出时记录发送时刻，在收到该请求的应答时算出 `应答时刻 - 发送时刻`，作为一次 RTT 采样。核心维护最近若干次采样的滑动平均值作为当前 RTT，样本不足时用 `timeout` 作为初始估计值。采样值只影响排队深度的估算，不影响超时判定。
+| 传输方式 | 值 | 来源 |
+| --- | --- | --- |
+| TCP / WebSocket | 65536 B | OPC UA Part 6 默认分块 65535 B；TCP 按 MSS 1460 自行分段，不发生 IP 分片 |
+| UDP / ICMP | 1200 B | 以太网 MTU 1500 − IPv4 头 20 − UDP 头 8 = 1472 B，留隧道/VLAN 余量取 1200 B（与 QUIC 一致） |
+| 经典 CAN / CAN FD | 8 B / 64 B | ISO 11898 CAN 2.0B / CAN FD 帧载荷硬上限 |
+| 串口 | 1024 B | 工程推导：115200 bps 下约 89 ms，控制大帧造成的队头阻塞可控 |
+| USB | 4096 B | 工程推导：USB 高速批量端点 512 B × 8 事务 |
 
-设某个传输类别的窗口大小为 `N`。窗口里有 `N` 个包在途，每过一个 RTT 完成一轮，因此：
+UDP 若超过 1472 B 会触发 IP 分片，任一分片丢失即导致整个数据报作废，因此必须以 1200 B 为上限。超过单包上限的业务数据由调用方分片后提交。
 
-```
-μ = N / RTT        排出速率（包/秒）
-```
+### 12.2 在途窗口 `N` 与待发队列 `P_c`
 
-代入 `N = 10`、`RTT = 50ms`：`μ = 10 / 0.05 = 200 包/秒`。
-
-`μ` 是运行期推导量，由所属类别的 `N` 与实测 RTT 共同决定，核心每次做入队准入检查时按所属类别重新计算。
-
-### 12.2 待发队列深度
-
-按 Little's Law：队列中的平均请求数 = 到达率 × 平均等待时间。稳态下到达率等于排出速率。
+在途窗口统一取 `DEFAULT_WINDOW_SIZE = 10`。按带宽时延积估算填满管道所需窗口：
 
 ```
-maxPending = μ × D
+W_needed = ceil(BDP / L),   BDP = 带宽 × RTT
 ```
 
-`D` 取总预算 `T × (K + 1)`：调用方从发起请求开始计时，一个请求最多活 `T × (K + 1)`。排队等待不能超过总预算，否则排到队也来不及。
+100 Mbps、RTT 50 ms 时 `BDP ≈ 625 KB`，配合 64 KB 的 TCP 单包上限，`W_needed = 10`，与默认值一致；若单包上限降至 1500 B，所需窗口会升到 417，因此 64 KB 分块与小窗口是配套设计。同时 10 个名额远大于单通道的常规并发请求数。
 
-代入 `N = 10`、`RTT = 50ms`、`T = 50ms`、`K = 3`：
+待发队列容量按内存上界 `P_c × L` 与突发吸收 `P_c ≥ 峰值包率 × 吸收时长` 取折中：网络类 1024 包（同 EMQX `max_mqueue_len` 1000、ZeroMQ HWM 1000）、CAN 类 1024 包、串口类 512 包、USB 类 512 包。各类别最坏待发内存分别为 64 MB、64 KB、512 KB、2 MB。
 
-```
-μ        = 10 / 0.05 = 200 包/秒
-D        = 50ms × 4 = 200ms
-maxPending = 200 × 0.2 = 40 包
-```
+### 12.3 接收缓冲 `B`
 
-`DEFAULT_MAX_PENDING` 取 `N × (K + 1)`，与推导结果一致；`DEFAULT_RESUME_PENDING` 取其一半作为恢复水位，避免队列在阈值附近反复抖动。实际容量还需取包数、字节数、突发吸收三者的最小值。
+统一约束为 `B ≥ max(L, 峰值字节率 × 抖动容忍秒数, k × L)`，其中 `k` 为期望容纳的最大帧数，属工程选择：
 
-### 12.3 老化阈值与紧急插队阈值
+| 类别 | 值 | 来源 |
+| --- | --- | --- |
+| 网络类 | 65536 B | 行业默认（OPC UA 65535 B、Kafka 64 KB、HTTP/2 初始流窗口 64 KB），且等于 TCP 单包上限 |
+| CAN 类 | 8192 B | 工程折中：128 个 CAN FD 最大帧 / 1024 个经典 CAN 最大帧 |
+| 串口类 | 16384 B | 工程折中：16 个 1024 B 最大帧；Linux `N_TTY_BUF_SIZE` 为 4096 B |
+| USB 类 | 16384 B | 工程折中：4 个 4096 B 最大消息 |
 
-```
-agingThreshold = T / 2
-urgentMargin   = max(Δ × 10, T / 5)
-```
-
-代入 `T = 50ms`、`Δ = 1ms`：`agingThreshold = 25ms`、`urgentMargin = 10ms`。
-
-老化阈值取单次超时的一半：等待超过半个超时周期还没被调度，说明确实被饿着了。紧急插队阈值取十分之一拍或五分之一个超时，取较大者，保证在 tick 精度与超时尺度上都可感知。
-
-### 12.4 高低水位
+### 12.4 探活槽数与批大小
 
 ```
-Q_h = Q × 80%
-Q_l = Q × 40%
-```
-
-两水位之间留 40% 的间隔，避免在阈值附近反复启停读取。
-
-### 12.5 心跳槽数与批大小
-
-```
-slots     = max(1, 心跳周期 / Δ)
+slots     = max(1, 探活周期 / Δ)
 batchSize = max(1, ceil(活跃目标数 / slots))
 ```
 
-代入 `心跳周期 = 30s`、`Δ = 1ms`：`slots = 30000`，即每 30 秒转一圈，每拍发一批。
+代入默认周期 1000 ms、`Δ = 1 ms`、活跃目标数 10000：`slots = 1000`，`batchSize = 10`，即每拍发送 10 个探针，合计 10000 个/秒。槽分组在目标列表变化时预建，每拍只处理当前槽。
+
+### 12.5 预算类别阈值
+
+阈值 `DEFAULT_LONG_REQUEST_BUDGET = 2000 ms` 决定请求归入哪一类。取值依据是两类请求的时长差异：控制命令的总预算通常在 200 毫秒量级，固件升级、大文件传输的总预算可达数秒到数十秒，两者相差一个数量级以上。
+
+阈值取 2 秒的意义在于把"常规业务请求"与"长时间传输"分开：前者短预算，后者长预算。阈值可配置，部署在超低时延场景时可下调，在批量传输为主的场景可上调。
+
+### 12.6 保底比例
+
+保底比例 `DEFAULT_SHORT_REQUEST_RATIO = 0.4` 决定短预算类的保底名额 `R = round(N × ρ)`，默认 4 个。取值依据：
+
+- 短预算请求数量少，单个占用时间短，4 个名额已足够覆盖同一对象的并发控制命令；
+- 长预算请求需要更多名额才能跑满带宽，因此长类保底取 `N - R = 6`；
+- 比例 0.4 使两类都不至于完全饿死；取值范围 0.3 ~ 0.5 都可用，可按现场实测调整。
+
+同时在途总量上限 `N + R = 14`：固件升级占满 10 个名额后，控制命令仍能用短类保底名额立即发出，代价是链路上最多多 4 个包。
+
+### 12.7 直发频率上限
+
+`DEFAULT_DIRECT_SEND_MAX_PER_SECOND = 2` 是每通道每秒的直发次数上限，等于探活基准速率（每秒一次）的两倍。取值依据：
+
+- 协议层对自发报文普遍按小倍数放行，QUIC 的反放大限制取已收字节的 3 倍，2 倍属于同一量级的安全余量；
+- 通用保活周期远大于 1 秒（MQTT Keep Alive 默认 60 秒、Linux TCP keepalive 默认 2 小时），1 秒一次的探活已属高频，上限不宜再宽松；
+- 量级校验：2 次/秒 × 约 100 B ≈ 200 B/秒/通道，一万通道合计约 2 MB/s，占 100 Mbps 链路的 0.16%。
+
+上限的作用是兜底：上层实现出现死循环或重试风暴时，最坏也只有 2 包/秒/通道冲击传输层。
 
 ---
 
@@ -1179,13 +1312,16 @@ batchSize = max(1, ceil(活跃目标数 / slots))
 | `timeout` | 0 | 视为不超时 |
 | `timeout` | 负数 | 钳制为 0 |
 | `maxRetries` | 负数 | 钳制为 0 |
-| `priority` | 超出层数范围 | 钳制到最近合法层 |
 | `windowSize` | 0 | 钳制为 1 |
 | `maxPending` | 0 | 钳制为 1 |
-| `rxHighWatermark` / `rxLowWatermark` | 不在 0~100 之间 | 钳制到该区间 |
-| `rxHighWatermark` ≤ `rxLowWatermark` | 低水位高于高水位 | 钳制为高水位的一半 |
+| `singleChannelInflightLimit` | 0 | 钳制为 1 |
+| 单包上限 | 0 | 拒绝该传输方式声明 |
+| `priority` | 负数 | 钳制为 0 |
 | 类别标识 | 为空 | 拒绝该类别声明 |
 | 通道编号 | 0 | 返回 `InvalidArgument` |
+| `shortRequestRatio` | 不在 0~1 之间 | 钳制到该区间 |
+| `longRequestBudget` | 负数 | 钳制为 0 |
+| 探活周期 | ≤ `Δ` | 钳制为 `Δ` |
 
 ### 13.2 运行时异常
 
@@ -1194,9 +1330,11 @@ batchSize = max(1, ceil(活跃目标数 / slots))
 | 传输对象未打开时发送 | `send` 返回失败，回调 `SendFailed` |
 | 编码失败 | 视为发送失败，回调 `SendFailed` |
 | 解码失败 | 丢弃该帧，不影响其它帧 |
-| 接收缓冲超上限 | 记录错误并清空 |
-| 令牌不足 | 等待下一拍，不报错 |
-| 队列满 | 回调 `Backpressure` |
+| 接收缓冲满 | 丢弃本次到达的数据，调 `onOverload(id)` |
+| 单包超过上限 | 拒绝提交，请求回调 `Backpressure` |
+| 待发队列满 | 请求回调 `Backpressure`，只发不收静默丢弃 |
+| 直发超过每通道频率上限 | 丢弃本次直发，回调 `onBackpressure(id)`，返回 `Backpressure` |
+| 同时在途达到总量上限 | 两类都暂停发送，等在途减少 |
 | 时间轮条目对应请求已消失 | 直接丢弃 |
 | 时间轮条目代次不匹配 | 直接丢弃 |
 | 插件加载失败 | 记录原因，继续其它插件 |
@@ -1205,7 +1343,7 @@ batchSize = max(1, ceil(活跃目标数 / slots))
 
 | 事件 | 回调次数 |
 | --- | --- |
-| 一次请求 | 恰好一次（成功、超时、取消、发送失败四者之一） |
+| 一次请求 | 恰好一次（成功、超时、取消、发送失败、过载拒绝五者之一） |
 | 一次发送失败 | 一次 `SendFailed` |
 | 一次过载拒绝 | 一次 `Backpressure` |
 | 一次超时 | 一次 `Timeout` |
@@ -1226,24 +1364,26 @@ batchSize = max(1, ceil(活跃目标数 / slots))
 | 时间跳跃超过一圈 | 途经的条目全部取出，无遗漏 |
 | 同格多个条目 | 全部取出，顺序正确 |
 
-### 14.2 令牌桶
+### 14.2 类别参数表
 
 | 用例 | 期望 |
 | --- | --- |
-| 初始满桶 | 可立即取满 `burst` 个 |
-| 长时间未取 | 令牌不超过 `burst` |
-| 取令牌不足 | 返回 false 且不扣除 |
-| 速率为 0 | 恒返回 false |
+| 按类别查询容量 | 返回对应类别的待发容量与接收缓冲容量 |
+| 接收缓冲小于单包上限 | 通道打开时返回 `InvalidArgument` |
+| 调整 `io_def.h` 中的容量变量 | 各类别容量随之变化，核心规则不变 |
 
-### 14.3 待发调度
+### 14.3 待发队列
 
 | 用例 | 期望 |
 | --- | --- |
-| 高优先级有请求 | 优先发送高优先级 |
-| 同优先级不同截止期 | 截止期早的先发 |
-| 低优先级等待超阈值 | 层级提升，能被调度 |
-| 队首即将超时 | 无视优先级排到最前 |
-| 准入检查不通过 | 回调 `Backpressure`，不入队 |
+| 同一优先级连续入队 | 先截止的先出队 |
+| 业务优先级不同 | 优先级数值小的先出队 |
+| 短长两个队列都有请求 | 长预算队列先派发 |
+| 队列未满 | 入队成功，不阻塞调用方 |
+| 队列已满 | 请求回调 `Backpressure`，只发不收静默丢弃 |
+| 单包超过上限 | 回调 `Backpressure`，不入队 |
+| 请求在排队期间被取消 | 出队时直接丢弃，不发送也不回调 |
+| 名额不足 | 数据留在队列，名额释放后立即补入 |
 
 ### 14.4 请求引擎
 
@@ -1257,211 +1397,117 @@ batchSize = max(1, ceil(活跃目标数 / slots))
 | 取消后 | 不再有回调 |
 | 出队前已超时 | 不发送，直接回调超时 |
 
-### 14.5 心跳
+### 14.5 预算类别与名额
 
 | 用例 | 期望 |
 | --- | --- |
-| 默认关闭 | 无心跳流量 |
-| 目标连续未应答达阈值 | 回调离线 |
-| 中途应答 | 计数清零，回调在线 |
-| 移除目标 | 不再发心跳，不触发离线 |
+| 总预算 200 ms 的请求 | 归入短预算类 |
+| 总预算 12 s 的请求 | 归入长预算类 |
+| 长类占满 10 个名额后到来短类请求 | 短类用 4 个保底名额立即发出，总在途不超过 14 |
+| 短类有排队需求时长类派发 | 长类退到自己的保底池，最多 6 个在途 |
+| 对方无需求时 | 本类别可占满整个窗口（10 个名额） |
+| 同时在途达到 14 | 两类都停止发送 |
+| 单通道灌满 | 受单通道在途上限约束，其余名额留给同类别其它通道 |
 
-### 14.6 接收背压
+### 14.6 直发
 
 | 用例 | 期望 |
 | --- | --- |
-| 队列达到高水位 | 触发暂停读取 |
-| 队列降到低水位 | 触发恢复读取 |
-| 队列溢出 | 丢弃最旧，保留最新 |
-| 背压机制停用 | 数据走原有直接投递路径 |
+| 直发正常发送 | 不进待发队列，不占在途名额，直接交给传输层 |
+| 每秒直发次数达到上限 | 丢弃本次直发，回调 `onBackpressure(id)`，返回 `Backpressure` |
+| 业务队列拥塞时直发 | 直发仍然成功发出 |
+| 直发写入失败 | 返回失败，不重试、不排队 |
 
-### 14.7 多通道
+### 14.7 在线状态能力
+
+| 用例 | 期望 |
+| --- | --- |
+| 默认周期与阈值 | 1000 ms 周期、连续 3 次未获证据回调离线、应答超时 600 ms |
+| 业务队列拥塞时探活 | 探活经直发通道发出，不受业务队列影响 |
+| 收到存活证据 | 漏答计数清零，回调在线 |
+| 连续 3 次没有证据 | 回调离线 |
+| 移除目标 | 不再探活，不触发离线 |
+| 调整探活周期 | `deriveHeartbeatTiming` 推导出新的超时、容忍窗口与直发上限 |
+| 大量目标 | 每拍只处理当前槽的分组，不遍历全部目标 |
+
+### 14.8 接收缓冲
+
+| 用例 | 期望 |
+| --- | --- |
+| 缓冲未满 | 数据正常追加并投递 |
+| 缓冲满 | 丢弃本次到达的数据，触发 `onOverload(id)`，已接收数据不被覆盖 |
+| 不同通道独立缓冲 | 一个通道灌满不影响其它通道 |
+| 高频上报 | 内存不超上限，核心线程不失响应 |
+
+### 14.9 多通道
 
 | 用例 | 期望 |
 | --- | --- |
 | 同一对象打开两个 `Io::Id` | 各自创建独立 `IoTransport`，请求按 `ctx.id` 路由到对应通道 |
 | 两个通道同时推送数据 | 推送回调分别携带各自的 `Io::Id`，数据不串扰 |
-| 关闭其中一个通道 | 其余通道的收发、背压、在途请求不受影响 |
+| 关闭其中一个通道 | 其余通道的收发、接收缓冲、在途请求不受影响 |
 | 重复打开同一 `Io::Id` | 返回 `Busy`，原通道状态不变 |
 
-### 14.8 传输类别
+### 14.10 传输类别
 
 | 用例 | 期望 |
 | --- | --- |
-| 同类别两个通道并发发送 | 共享同一窗口与待发队列，总在途不超类别窗口 |
+| 同类别两个通道并发发送 | 共享同一窗口与待发队列，总在途不超过窗口与保底之和 |
 | 不同类别并发发送 | 各类别配额独立，互不挤占 |
 | 类别内单通道灌满 | 受单通道在途上限约束，不独占类别配额 |
-| 同类别高低优先级混排 | 高优先级先出队，不被低优先级持续推迟 |
-| 按帧收发的类别发送 | 按帧扣减配额，按帧间隔 pacing，不套用字节水位 |
-| 两插件声明同一类别 | 复用同一域实例，配额共享 |
-| 同类别标识的计量方式不一致 | 初始化返回失败 |
-| 新增传输方式并声明类别 | 核心不做任何修改，类别账本正常生效 |
+| 各类别队列满 | 各自满则丢弃，互不影响 |
+| 两插件声明同一类别 | 复用同一队列与参数条目，配额共享 |
+| 新增传输方式并声明类别 | 核心不做任何修改，类别容量表正常生效 |
 
 ---
 
-## 15. 传输类别与资源约束域详细设计
+## 15. 传输类别与容量参数详细设计
 
-### 15.1 基类 TrafficDomain
+### 15.1 类别注册
 
-**职责**：定义所有类别共有的状态与虚接口，不承载任何与计量方式相关的字段。
-
-**算法**：
-
-```
-acquireWindow(size, now):
-    若 m_inflight + 1 > m_windowSize: return false
-    若 m_pendingCount + 1 > m_maxPending: return false
-    return true
-```
-
-**接口语义**：
-
-| 方法 | 职责 |
-| --- | --- |
-| `kind()` | 返回计量方式：字节类或帧类，用于校验同类别标识的一致性 |
-| `costOf(data)` | 子类解释 `size` 的含义：字节流域返回字节数，帧域返回 1 |
-| `tryAcquire(size, now)` | 判定本类别的窗口与配额是否允许本次发送 |
-| `onSent(size, now)` | 计入在途，扣减本类别配额 |
-| `onCompleted(size, now)` | 释放在途，归还配额 |
-| `onReceive(data, now)` | 按子类机制累计接收量，帧类另检查帧数缓冲上限 |
-
-**共有状态**：
-
-| 成员 | 说明 |
-| --- | --- |
-| `m_id` | 类别标识 |
-| `m_windowSize` | 在途窗口，本类别全部通道共享 |
-| `m_inflight` | 当前在途数量 |
-| `m_maxPending` | 待发队列上限 |
-| `m_pendingCount` | 当前待发数量 |
-| `m_resumePending` | 恢复水位，滞回判定用，见 5.5 |
-| `m_overloaded` | 过载标志，滞回判定用 |
-
-### 15.2 ByteStreamDomain
-
-**职责**：按字节计量资源的资源约束域，适用于网络类传输（TCP、UDP、WebSocket、ICMP）。
-
-**tryAcquire**：
-
-```
-若 !acquireWindow(1, now): return false
-若 !m_bucket.tryAcquire(size, now): return false
-若 now - m_lastSent < m_pacingInterval: return false
-return true
-```
-
-**onReceive**：
-
-```
-m_rxBytes += data.size()
-```
-
-只累计接收字节，供速率统计与观测使用。接收侧的高低水位属于**每通道的接收队列**，不在域内，判断过程见 7.6 接收队列的取出。
-
-**边界**：
-
-| 情况 | 处理 |
-| --- | --- |
-| 待发字节超过 `m_maxPendingBytes` | 入队拒绝，回调 `Backpressure` |
-| 暂停读取 | 由通道接收队列的水位触发，依赖 TCP 接收窗口回传压力；不具备该链路的传输不归入本类 |
-
-### 15.3 FrameDomain
-
-**职责**：按帧计量资源的资源约束域，适用于 CAN、串口、USB 等按帧收发的传输。
-
-**tryAcquire**：
-
-```
-若 !acquireWindow(1, now): return false
-若 now - m_lastSent < m_frameInterval: return false
-return true
-```
-
-**onReceive**：
-
-```
-若 m_preserveOrder: 按帧序写入缓冲
-若缓冲帧数 > m_maxBufferedFrames: 丢弃最旧帧
-```
-
-**边界**：
-
-| 情况 | 处理 |
-| --- | --- |
-| 字节水位 | 本类不定义任何字节水位字段 |
-| 暂停读取 | 不具备压力回传链路，本类不采用暂停读取策略 |
-| 硬件缓冲暂停与恢复 | 由插件的 `IoFlowControl` 钩子实现 |
-
-### 15.4 类别注册与资源约束创建
-
-**职责**：在 `initial` 阶段按插件声明的类别描述创建资源约束实例，并校验同一类别标识的一致性。
+**职责**：在 `initial` 阶段按插件声明建立类别容量条目，并校验单包上限与接收缓冲的关系。
 
 **算法**：
 
 ```
 for each transportSet in transportSets:
-    for each spec in transportSet->domainSpecs():
-        found = m_domains.find(spec->m_categoryId)
-        若 found 存在:
-            若 found->second->kind() != spec 的计量方式:
-                return Result{Status::InvalidArgument}
-            复用 found->second，不重复创建
-        否则:
-            domain = createDomain(spec, m_config)      // 按计量方式创建
-            若 domain 为空: return Result{Status::InvalidArgument}
-            m_domains[spec->m_categoryId] = domain
     for each id in transportSet 支持的编号集合:
-        若 m_domains 中无 transportSet->categoryOf(id):
+        categoryId = transportSet->categoryOf(id)
+        若 categoryId 为空: return Result{Status::InvalidArgument}
+        若 m_categories 中无 categoryId:
+            按类别名取容量参数（见 4.2 节）：
+                maxPending       = 对应类别的 DEFAULT_*_MAX_PENDING
+                maxRxBufferBytes = 对应类别的 DEFAULT_*_RX_BUFFER_BYTES
+            m_categories.registerCategory(categoryId, maxPending, maxRxBufferBytes)
+        若 m_categories.quota(categoryId).maxRxBufferBytes < transportSet->maxPacketBytes(id):
             return Result{Status::InvalidArgument}
 return Result{}
 ```
 
-**createDomain(spec, config)** 按 `DomainSpec` 的实际类型创建对应的资源约束实例，参数取自 spec，未指定的采用 `config` 中的类别资源默认参数：
+同一类别标识由多个插件声明时，核心保留先创建的参数条目，后续插件复用该条目，从而使同类别通道共享一套待发队列与在途窗口。核心不区分计量方式，也不校验类别标识的"字节类/帧类"属性。
 
-```
-若 spec 为 ByteDomainSpec:
-    windowSize    = spec->m_windowSize    ? spec->m_windowSize    : config.defaultWindowSize
-    maxPending    = spec->m_maxPending    ? spec->m_maxPending    : config.defaultMaxPending
-    resumePending = spec->m_resumePending ? spec->m_resumePending : config.defaultResumePending
-    maxPendingBytes = spec->m_maxPendingBytes ? spec->m_maxPendingBytes : config.defaultMaxPendingBytes
-    tokenRate     = spec->m_tokenRate     ? spec->m_tokenRate     : config.defaultTokenRate
-    tokenBurst    = spec->m_tokenBurst    ? spec->m_tokenBurst    : config.defaultTokenBurst
-    pacing        = spec->m_pacingInterval
-    return new ByteStreamDomain(categoryId, windowSize, maxPending,
-                                 resumePending, tokenRate, tokenBurst,
-                                 maxPendingBytes, pacing)
+### 15.2 类别内的公平分配
 
-若 spec 为 FrameDomainSpec:
-    windowSize = spec->m_windowSize ? spec->m_windowSize : config.defaultWindowSize
-    maxPending = spec->m_maxPending ? spec->m_maxPending : config.defaultMaxPending
-    resumePending = spec->m_resumePending ? spec->m_resumePending : config.defaultResumePending
-    frameInterval = spec->m_frameInterval
-    preserveOrder = spec->m_preserveOrder
-    maxBufferedFrames = spec->m_maxBufferedFrames
-    return new FrameDomain(categoryId, windowSize, maxPending,
-                            resumePending, frameInterval, preserveOrder,
-                            maxBufferedFrames)
-```
-
-同一类别标识由多个插件声明时，核心保留先创建的实例，后续插件复用该实例，从而让同类别通道共享一套配额。计量方式不同的类别标识不予复用，注册失败。
-
-### 15.5 类别内的公平分配
-
-同类别通道共享一套配额，靠两条规则保证不互相饿死：
-
-**规则一：待发队列按优先级分层**。类别队列内部按优先级分层，层内按截止期排序；紧急小报文优先于同类别的大批量报文出队。
-
-**规则二：单通道在途上限**。派发时统计各通道的在途数，单个通道的在途量达到上限后本拍不再为它取数据，其余名额留给其它通道。派发流程见 6.4 节，其中退回队列的分支会同时把待发计数加回。
+同类别通道共享一套队列与窗口，靠单通道在途上限避免单一通道独占整类窗口：派发时统计各通道在途数，达到 `singleChannelInflightLimit` 后本拍不再为它取数据，其余名额留给其它通道，流程见 6.4 节。
 
 派发时按类别轮流取队列，任一类别都无法独占核心线程：
 
 ```
 for each [categoryId, queue] in m_pending:
-    dispatch(categoryId, queue, m_domains[categoryId], now)
-```
+    dispatch(categoryId, queue, m_categories.quota(categoryId), now)
 ```
 
-### 15.6 与物理出口的关系
+### 15.3 探活与业务队列的隔离
+
+探活报文由上层经直发通道发出，不进入业务类别的待发队列，也不占用在途名额；探活应答走通道接收缓冲，与业务数据同通道混合。因此业务队列满时只丢弃业务数据，探活仍按自己的节奏发出，满足探活与业务流量隔离的要求。
+
+### 15.4 类别内的预算类别
+
+同一类别内部再按请求总预算分为短预算与长预算两类，各自有待发队列与保底名额。派发时先长预算队列、后短预算队列，队列内部按业务优先级与总预算截止时刻排序。名额计算见 4.3 节与 6.4 节。
+
+这样安排的效果是：长时间占用名额的大包传输不会挡住短命令，短命令也不必等大包传输全部结束；两类都不至于被对方完全饿死。
+
+### 15.5 与物理出口的关系
 
 模块不识别物理网卡，也不推断通道走哪块网卡。出口由操作系统的路由表按目的地址决定，应用无法可靠预知，多网卡、链路聚合与故障转移都会改变实际出口。
 

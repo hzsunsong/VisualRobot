@@ -36,16 +36,16 @@
 
 - [第 17 章 请求-应答引擎](#第-17-章-请求-应答引擎)
 - [第 18 章 解包与序号](#第-18-章-解包与序号)
-- [第 19 章 心跳能力](#第-19-章-心跳能力)
+- [第 19 章 在线状态能力](#第-19-章-在线状态能力)
 - [第 20 章 限流与统计](#第-20-章-限流与统计)
 - [第 21 章 过滤器](#第-21-章-过滤器)
 
 **第五篇 吃透难点**
 
 - [第 22 章 时间轮](#第-22-章-时间轮)
-- [第 23 章 令牌桶](#第-23-章-令牌桶)
-- [第 24 章 待发调度](#第-24-章-待发调度)
-- [第 25 章 接收背压](#第-25-章-接收背压)
+- [第 23 章 类别参数表](#第-23-章-类别参数表)
+- [第 24 章 待发队列与名额](#第-24-章-待发队列与名额)
+- [第 25 章 接收缓冲](#第-25-章-接收缓冲)
 - [第 26 章 一个设备多个通道](#第-26-章-一个设备多个通道)
 - [第 27 章 传输类别：让各种 IO 互不影响](#第-27-章-传输类别让各种-io-互不影响)
 
@@ -79,7 +79,7 @@ void sendCommand(const std::string &cmd)
 
 连接断了、对方没回、对方回了但太慢——三种情况要分别处理。每个项目都会写一遍，写法还各不相同，出了 bug 很难查。
 
-**说不清三：一万台设备同时发心跳会怎样？**
+**说不清三：一万台设备同时探活会怎样？**
 
 每台设备一个定时器，到点就发。一万台设备加上业务流量，网卡被打满，正常的控制命令发不出去。
 
@@ -89,7 +89,7 @@ void sendCommand(const std::string &cmd)
 | --- | --- |
 | 换通信方式要改业务 | 通信技术做成插件，业务只面对一套固定接口 |
 | 失败处理各写各的 | 超时、重传、限流、调度统一放在核心里 |
-| 上万台设备互相拖累 | 在途窗口、令牌桶、优先级调度一起管 |
+| 上万台设备互相拖累 | 按类别划分在途窗口与待发队列，配合每通道接收缓冲 |
 
 ### 一个可以验证的判断标准
 
@@ -150,7 +150,7 @@ flowchart TB
 - 核心在发送前调 `codec.encode(data, seq)`，收到后调 `codec.decode(data, seq)`。
 - 核心完全不知道报文的这 8 个字节是什么意思。
 
-换一个协议（改成 JSON），只需换一个 `SequenceCodec` 实现，核心和插件一个字都不用改。
+换一个协议（例如用 JSON），只需换一个 `SequenceCodec` 实现，核心和插件一个字都不用改。
 
 ### 本章小结
 
@@ -298,7 +298,7 @@ flowchart LR
 | --- | --- | --- |
 | `IoFilter` | 发数据前、收数据后 | 加密、压缩 |
 | `IoObserver` | 各种事件发生时 | 统计收发速率 |
-| `IoTask` | 每拍（每毫秒） | 心跳、定时任务 |
+| `IoTask` | 每拍（每毫秒） | 探活、定时任务 |
 | `SequenceCodec` | 发包前、收包后 | 写入/读出线上序号 |
 | `DataFramer` | 收到数据后 | 把字节流切成完整报文 |
 | `IoFlowControl` | 接收队列满/空时 | 暂停/恢复读取 |
@@ -309,12 +309,12 @@ flowchart LR
 
 | 能力 | 调用方怎么用 | 它提供什么 |
 | --- | --- | --- |
-| `Heartbeat` | `queryInterface<Heartbeat>()` 取回 | 加减心跳目标、注册在线回调 |
+| `Heartbeat` | `queryInterface<Heartbeat>()` 取回 | 加减探活目标、注册在线回调 |
 | `RateStatistic` | `queryInterface<RateStatistic>()` 取回 | 查询每秒收发字节数 |
 
 ### 一个对象可以身兼两职
 
-心跳既是能力（调用方取回后管理目标），又是周期任务（核心每拍调用它的 `tick`）。所以它注册两次：
+在线状态能力既是能力（调用方取回后管理目标），又是周期任务（核心每拍调用它的 `tick`）。所以它注册两次：
 
 ```cpp
 loop.addCapability(heartbeat);   // 调用方能查得到
@@ -367,7 +367,7 @@ sequenceDiagram
 
 | 收益 | 说明 |
 | --- | --- |
-| 无锁 | 队列、时间轮、状态表、令牌桶都不需要锁 |
+| 无锁 | 待发队列、接收缓冲、时间轮、状态表、类别参数表都不需要锁 |
 | 无数据竞争 | 状态修改只有一处，不存在读到半更新状态 |
 | 易于推理 | 任何时刻核心状态都处于某个确定状态 |
 
@@ -502,6 +502,7 @@ target_link_libraries(IoBase PUBLIC Io cxx)
 #ifndef IO_IO_DEF_H
 #define IO_IO_DEF_H
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -528,47 +529,83 @@ namespace Io
     static constexpr auto IO_PLUGIN_VERSION{1};
     static constexpr auto IO_PLUGIN_LOWEST_VERSION{0};
 
+    // 传输类别标识：首字节为类别标签，其余补 0
+    static constexpr std::uint8_t NETWORK_CATEGORY_TAG{1};
+    static constexpr std::uint8_t CAN_CATEGORY_TAG{2};
+    static constexpr std::uint8_t SERIAL_CATEGORY_TAG{3};
+    static constexpr std::uint8_t USB_CATEGORY_TAG{4};
+
+    inline Iid makeCategoryId(std::uint8_t tag)
+    {
+        Iid id{};
+        id[0] = tag;
+        return id;
+    }
+
+    // 发送侧：在途窗口与待发队列
     static constexpr auto DEFAULT_WINDOW_SIZE{10};
+    static constexpr auto DEFAULT_SINGLE_CHANNEL_INFLIGHT_LIMIT{DEFAULT_WINDOW_SIZE / 2};
     static constexpr auto DEFAULT_PRIORITY{10};
+    static constexpr auto DEFAULT_NETWORK_MAX_PENDING{1024};
+    static constexpr auto DEFAULT_CAN_MAX_PENDING{1024};
+    static constexpr auto DEFAULT_SERIAL_MAX_PENDING{512};
+    static constexpr auto DEFAULT_USB_MAX_PENDING{512};
+
+    // 预算类别：总预算超过该值的请求归入长预算类
+    static constexpr auto DEFAULT_LONG_REQUEST_BUDGET{Duration{2000}};
+    // 保底比例：短预算类的保底名额与待发队列容量占比
+    static constexpr auto DEFAULT_SHORT_REQUEST_RATIO{0.4};
+    // 直发频率上限（次/秒/通道），0 表示不限制
+    static constexpr auto DEFAULT_DIRECT_SEND_MAX_PER_SECOND{2};
+
+    // 单包上限（按传输方式分别限定，入口校验）
+    static constexpr auto DEFAULT_TCP_MAX_PACKET_BYTES{64 * 1024};
+    static constexpr auto DEFAULT_UDP_MAX_PACKET_BYTES{1200};
+    static constexpr auto DEFAULT_CAN_CLASSIC_MAX_PACKET_BYTES{8};
+    static constexpr auto DEFAULT_CAN_FD_MAX_PACKET_BYTES{64};
+    static constexpr auto DEFAULT_SERIAL_MAX_PACKET_BYTES{1024};
+    static constexpr auto DEFAULT_USB_MAX_PACKET_BYTES{4 * 1024};
+
+    // 接收侧：每通道独立接收缓冲（按字节计量）
+    static constexpr auto DEFAULT_NETWORK_RX_BUFFER_BYTES{64 * 1024};
+    static constexpr auto DEFAULT_CAN_RX_BUFFER_BYTES{8 * 1024};
+    static constexpr auto DEFAULT_SERIAL_RX_BUFFER_BYTES{16 * 1024};
+    static constexpr auto DEFAULT_USB_RX_BUFFER_BYTES{16 * 1024};
+
+    // 超时、重传与时间轮
     static constexpr auto DEFAULT_TIMEOUT{Duration{50}};
     static constexpr auto DEFAULT_MAX_RETRIES{3};
-    static constexpr auto DEFAULT_MAX_PENDING{DEFAULT_WINDOW_SIZE * (DEFAULT_MAX_RETRIES + 1)};
-    static constexpr auto DEFAULT_MAX_PENDING_BYTES{64 * 1024};
-    static constexpr auto DEFAULT_RESUME_PENDING{DEFAULT_MAX_PENDING / 2};
-    static constexpr auto DEFAULT_MAX_QUEUE_DELAY{Duration{1000}};
-    static constexpr auto DEFAULT_AGING_THRESHOLD{Duration{25}};
-    static constexpr auto DEFAULT_URGENT_MARGIN{Duration{10}};
-    static constexpr auto DEFAULT_MAX_RX_BUFFER_SIZE{1024 * 1024};
     static constexpr auto DEFAULT_WHEEL_SLOTS{256};
     static constexpr auto DEFAULT_TICK_INTERVAL{Duration{1}};
-    static constexpr auto DEFAULT_MAX_TARGETS{10000};
-    static constexpr auto DEFAULT_MISS_LIMIT{5};
-    static constexpr auto DEFAULT_HEARTBEAT_INTERVAL{Duration{30000}};
-    static constexpr auto DEFAULT_TOKEN_RATE{100};
-    static constexpr auto DEFAULT_TOKEN_BURST{20};
-    static constexpr auto DEFAULT_RX_QUEUE_BYTES{64 * 1024};
-    static constexpr auto DEFAULT_RX_HIGH_WATERMARK{80};
-    static constexpr auto DEFAULT_RX_LOW_WATERMARK{40};
+
 } // namespace Io
 
 #endif // IO_IO_DEF_H
 ```
 
-**几个常量的来历**：
+**常量分成四组来看**：
 
-| 常量 | 值 | 依据 |
-| --- | --- | --- |
-| `DEFAULT_WINDOW_SIZE` | 10 | 同时在途的数据量上限 |
-| `DEFAULT_TIMEOUT` | 50ms | 单次尝试超时 |
-| `DEFAULT_MAX_RETRIES` | 3 | 总共发 4 次 |
-| `DEFAULT_MAX_PENDING` | 40 | `窗口 × 总发送次数`，第 24 章推导 |
-| `DEFAULT_RESUME_PENDING` | 20 | 上限的一半，作为恢复水位 |
-| `DEFAULT_WHEEL_SLOTS` | 256 | 时间轮格子数，第 22 章说明 |
-| `DEFAULT_TICK_INTERVAL` | 1ms | 时间轮每拍时长 |
-| `DEFAULT_TOKEN_RATE` | 100/秒 | 类别发送速率上限 |
-| `DEFAULT_TOKEN_BURST` | 20 | 允许的突发量 |
+| 分组 | 常量 | 值 | 用途 |
+| --- | --- | --- | --- |
+| 发送窗口 | `DEFAULT_WINDOW_SIZE` | 10 | 每个类别同时在途的数据包上限 |
+| 发送窗口 | `DEFAULT_SINGLE_CHANNEL_INFLIGHT_LIMIT` | 5 | 单通道在途上限（窗口的一半） |
+| 待发队列 | `DEFAULT_NETWORK_MAX_PENDING` / `DEFAULT_CAN_MAX_PENDING` | 1024 / 1024 | 网络类、CAN 类的待发队列容量 |
+| 待发队列 | `DEFAULT_SERIAL_MAX_PENDING` / `DEFAULT_USB_MAX_PENDING` | 512 / 512 | 串口类、USB 类的待发队列容量 |
+| 单包上限 | `DEFAULT_TCP_MAX_PACKET_BYTES` | 65536 B | TCP/WebSocket 单包上限 |
+| 单包上限 | `DEFAULT_UDP_MAX_PACKET_BYTES` | 1200 B | UDP/ICMP 单包上限，避开 MTU 1500 分片 |
+| 单包上限 | `DEFAULT_CAN_CLASSIC_MAX_PACKET_BYTES` / `DEFAULT_CAN_FD_MAX_PACKET_BYTES` | 8 B / 64 B | 经典 CAN、CAN FD 单帧上限 |
+| 单包上限 | `DEFAULT_SERIAL_MAX_PACKET_BYTES` / `DEFAULT_USB_MAX_PACKET_BYTES` | 1024 B / 4096 B | 串口、USB 单包上限 |
+| 接收缓冲 | `DEFAULT_NETWORK_RX_BUFFER_BYTES` | 65536 B | 每个网络通道的接收缓冲 |
+| 接收缓冲 | `DEFAULT_CAN_RX_BUFFER_BYTES` | 8192 B | 每个 CAN 通道的接收缓冲 |
+| 接收缓冲 | `DEFAULT_SERIAL_RX_BUFFER_BYTES` / `DEFAULT_USB_RX_BUFFER_BYTES` | 16384 B / 16384 B | 每个串口、USB 通道的接收缓冲 |
+| 超时重试 | `DEFAULT_TIMEOUT` / `DEFAULT_MAX_RETRIES` | 50 ms / 3 | 单次尝试超时、最多重传次数 |
+| 时间轮 | `DEFAULT_WHEEL_SLOTS` / `DEFAULT_TICK_INTERVAL` | 256 / 1 ms | 转盘格数、每拍时长 |
+| 预算类别 | `DEFAULT_LONG_REQUEST_BUDGET` | 2000 ms | 总预算超过该值归入长预算类 |
+| 预算类别 | `DEFAULT_SHORT_REQUEST_RATIO` | 0.4 | 短预算类保底名额与队列容量占比 |
+| 直发 | `DEFAULT_DIRECT_SEND_MAX_PER_SECOND` | 2 | 每通道每秒直发上限，0 表示不限制 |
+| 业务优先级 | `DEFAULT_PRIORITY` | 10 | 请求的默认优先级，数字越小越优先 |
 
-> **提示**：这些值都可以改。改动前先想清楚它影响哪个机制，第 24 章会逐个说明。
+> **提示**：这些上限全部是变量，集中在 `io_def.h` 定义、在 `IoConfig` 中暴露，按实际链路调整即可，无需改动核心实现。单包上限之外的更大业务数据，由调用方分片后分多次提交。探活相关常量不在核心里，放在上层能力的文件中，见第 19 章。
 
 ### io_types.h
 
@@ -586,49 +623,6 @@ namespace Io
 
 namespace Io
 {
-    enum class DomainKind : uint8_t { Byte, Frame };
-
-    /**
-     * @brief Describes the resource constraints of one transport category.
-     */
-    class DomainSpec
-    {
-    public:
-        DELETE_CLASS_DEFAULT_OPERATION_V(DomainSpec);
-
-        Iid m_categoryId{};
-        int m_windowSize{0};             // 0 表示采用配置的默认值
-        std::size_t m_maxPending{0};     // 0 表示采用配置的默认值
-        std::size_t m_resumePending{0};  // 0 表示采用配置的默认值
-    };
-
-    /**
-     * @brief Describes the resource constraints of a byte-metered category.
-     */
-    class ByteDomainSpec : public DomainSpec
-    {
-    public:
-        DELETE_CLASS_DEFAULT_OPERATION_V(ByteDomainSpec);
-
-        std::size_t m_maxPendingBytes{0};
-        int m_tokenRate{0};
-        int m_tokenBurst{0};
-        Duration m_pacingInterval{};
-    };
-
-    /**
-     * @brief Describes the resource constraints of a frame-metered category.
-     */
-    class FrameDomainSpec : public DomainSpec
-    {
-    public:
-        DELETE_CLASS_DEFAULT_OPERATION_V(FrameDomainSpec);
-
-        Duration m_frameInterval{};
-        bool m_preserveOrder{true};
-        std::size_t m_maxBufferedFrames{0};
-    };
-
     enum class Status : uint32_t
     {
         Ok = 0,
@@ -658,33 +652,55 @@ namespace Io
         std::string message;
     };
 
+    enum class BudgetClass : uint8_t
+    {
+        Short,   // 短预算类：总预算不超过配置阈值
+        Long     // 长预算类：总预算超过配置阈值
+    };
+
     struct RequestOptions
     {
         Duration timeout{DEFAULT_TIMEOUT};
         int maxRetries{DEFAULT_MAX_RETRIES};
-        int priority{DEFAULT_PRIORITY};
+        int priority{DEFAULT_PRIORITY};   // 业务优先级，数字越小越优先
     };
 
     struct IoConfig
     {
-        // 全局调度策略：核心里全进程一份
-        Duration maxQueueDelay{DEFAULT_MAX_QUEUE_DELAY};
-        Duration agingThreshold{DEFAULT_AGING_THRESHOLD};
-        Duration urgentMargin{DEFAULT_URGENT_MARGIN};
+        // 发送侧：类别在途窗口与待发队列
+        int windowSize{DEFAULT_WINDOW_SIZE};
+        std::size_t singleChannelInflightLimit{DEFAULT_SINGLE_CHANNEL_INFLIGHT_LIMIT};
+        std::size_t networkMaxPending{DEFAULT_NETWORK_MAX_PENDING};
+        std::size_t canMaxPending{DEFAULT_CAN_MAX_PENDING};
+        std::size_t serialMaxPending{DEFAULT_SERIAL_MAX_PENDING};
+        std::size_t usbMaxPending{DEFAULT_USB_MAX_PENDING};
 
-        // 传输类别资源默认参数：核心创建类别资源约束时采用
-        int defaultWindowSize{DEFAULT_WINDOW_SIZE};
-        std::size_t defaultMaxPending{DEFAULT_MAX_PENDING};
-        std::size_t defaultResumePending{DEFAULT_RESUME_PENDING};
-        std::size_t defaultMaxPendingBytes{DEFAULT_MAX_PENDING_BYTES};
-        int defaultTokenRate{DEFAULT_TOKEN_RATE};
-        int defaultTokenBurst{DEFAULT_TOKEN_BURST};
+        // 单包上限：入口校验，超限拒绝
+        std::size_t tcpMaxPacketBytes{DEFAULT_TCP_MAX_PACKET_BYTES};
+        std::size_t udpMaxPacketBytes{DEFAULT_UDP_MAX_PACKET_BYTES};
+        std::size_t canClassicMaxPacketBytes{DEFAULT_CAN_CLASSIC_MAX_PACKET_BYTES};
+        std::size_t canFdMaxPacketBytes{DEFAULT_CAN_FD_MAX_PACKET_BYTES};
+        std::size_t serialMaxPacketBytes{DEFAULT_SERIAL_MAX_PACKET_BYTES};
+        std::size_t usbMaxPacketBytes{DEFAULT_USB_MAX_PACKET_BYTES};
 
-        // 通道接收资源默认参数：每个通道的接收缓冲与接收队列
-        std::size_t defaultMaxRxBufferSize{DEFAULT_MAX_RX_BUFFER_SIZE};
-        std::size_t defaultRxQueueBytes{DEFAULT_RX_QUEUE_BYTES};
-        int defaultRxHighWatermark{DEFAULT_RX_HIGH_WATERMARK};   // 占队列容量的百分比
-        int defaultRxLowWatermark{DEFAULT_RX_LOW_WATERMARK};     // 占队列容量的百分比
+        // 接收侧：每通道独立接收缓冲（按字节计量）
+        std::size_t networkRxBufferBytes{DEFAULT_NETWORK_RX_BUFFER_BYTES};
+        std::size_t canRxBufferBytes{DEFAULT_CAN_RX_BUFFER_BYTES};
+        std::size_t serialRxBufferBytes{DEFAULT_SERIAL_RX_BUFFER_BYTES};
+        std::size_t usbRxBufferBytes{DEFAULT_USB_RX_BUFFER_BYTES};
+
+        // 预算类别与保底比例
+        Duration longRequestBudget{DEFAULT_LONG_REQUEST_BUDGET};
+        double shortRequestRatio{DEFAULT_SHORT_REQUEST_RATIO};
+
+        // 直发频率上限（次/秒/通道），0 表示不限制
+        int directSendMaxPerSecond{DEFAULT_DIRECT_SEND_MAX_PER_SECOND};
+
+        // 超时、重传与时间轮
+        Duration timeout{DEFAULT_TIMEOUT};
+        int maxRetries{DEFAULT_MAX_RETRIES};
+        int wheelSlots{DEFAULT_WHEEL_SLOTS};
+        Duration tickInterval{DEFAULT_TICK_INTERVAL};
     };
 
     struct Version
@@ -706,7 +722,7 @@ namespace Io
 #endif // IO_IO_TYPES_H
 ```
 
-`DomainSpec` 是插件向核心声明"我这一类传输要什么资源"的描述。基类放所有类别共有的窗口与队列上限，两个子类各自放本类特有的参数：字节类放待发字节上限、令牌桶与 pacing，帧类放帧间隔、保帧序与帧数上限。插件只描述需求，实例由核心按 `IoConfig` 的默认参数创建。
+`RequestOptions` 是业务每次提交的三个参数：超时、重传次数与业务优先级（数字越小越优先）。所有容量、上限与节奏参数集中在 `IoConfig` 里，由 `io_def.h` 的 `DEFAULT_*` 常量给出默认值。发送侧按类别建两个优先队列与一份在途窗口，接收侧按通道建独立接收缓冲，具体参数见第 23、24、25 章。探活参数在上层能力里，不在核心里。
 
 ### 状态码的语义
 
@@ -718,7 +734,7 @@ namespace Io
 | `Canceled` | 调用方主动取消 |
 | `Disconnected` | 连接已断开 |
 | `SendFailed` | 底层发送失败 |
-| `Backpressure` | 队列超限或准入检查未通过 |
+| `Backpressure` | 类别待发队列已满，或直发超过每通道频率上限 |
 | `ProtocolError` | 报文解析失败 |
 
 ### 一个容易搞混的点
@@ -800,7 +816,6 @@ namespace Io
         virtual void onReceived(Id id, std::size_t bytes) = 0;
         virtual void onRetried(Id id, WireSeq seq) = 0;
         virtual void onTimeout(Id id, RequestId requestId) = 0;
-        virtual void onBackpressure(Id id) = 0;
     };
 } // namespace Io
 
@@ -840,7 +855,7 @@ namespace Io
 ```cpp
 /**
  * @file ioflowcontrol.h
- * @brief Declares the receive flow control hook.
+ * @brief Declares the receive overload notification hook.
  */
 
 #ifndef IO_IOFLOWCONTROL_H
@@ -856,8 +871,7 @@ namespace Io
     public:
         DELETE_CLASS_DEFAULT_OPERATION_V(IoFlowControl);
 
-        virtual void pause(Id id) = 0;
-        virtual void resume(Id id) = 0;
+        virtual void onOverload(Id id) = 0;
     };
 } // namespace Io
 
@@ -947,9 +961,6 @@ namespace Io
 
 #include "cxx/cxx_def.h"
 #include "io/io_types.h"
-#include "io/pendingqueue.h"
-#include "io/timingwheel.h"
-#include "io/tokenbucket.h"
 
 namespace Io
 {
@@ -1126,9 +1137,6 @@ namespace Io
 #include "io/endpoint.h"
 #include "io/io_def.h"
 #include "io/io_types.h"
-#include "io/pendingqueue.h"
-#include "io/timingwheel.h"
-#include "io/tokenbucket.h"
 
 namespace Io
 {
@@ -1147,7 +1155,7 @@ namespace Io
 #endif // IO_IOTRANSPORT_H
 ```
 
-**为什么没有 `isOpen()`**：连接是否就绪由 `open()`、`send()`、`close()` 返回的 `Result` 表达；在线离线由心跳能力的 `online(id, bool)` 回调统一通知。再加一个查询接口，就多一处状态可能与回调不一致的地方。
+**为什么没有 `isOpen()`**：连接是否就绪由 `open()`、`send()`、`close()` 返回的 `Result` 表达；在线离线由上层在线状态能力的 `online(id, bool)` 回调统一通知。再加一个查询接口，就多一处状态可能与回调不一致的地方。
 
 `io/iotransportset.h`：
 
@@ -1173,7 +1181,7 @@ namespace Io
 
         virtual IoTransport *transport(Id id) = 0;
         virtual Iid categoryOf(Id id) const = 0;
-        virtual const std::vector<const DomainSpec *> &domainSpecs() const = 0;
+        virtual std::size_t maxPacketBytes(Id id) const = 0;
     };
 } // namespace Io
 
@@ -1185,10 +1193,10 @@ namespace Io
 | 方法 | 作用 |
 | --- | --- |
 | `transport(id)` | 按通道编号取传输对象，第一次取时创建并缓存 |
-| `categoryOf(id)` | 报告该通道属于哪个传输类别，核心据此决定它和其它通道共享哪套配额 |
-| `domainSpecs()` | 报告本插件提供了哪些类别的资源需求，核心据此创建配额规则 |
+| `categoryOf(id)` | 报告该通道属于哪个传输类别，核心据此决定它和其它通道共享哪套待发队列与在途窗口 |
+| `maxPacketBytes(id)` | 报告该通道的单包上限，核心在入口校验，超限直接拒绝 |
 
-后两个方法与传输方式无关，核心不解析类别标识的含义。类别的划分依据与资源约束的实现见第 27 章。
+`categoryOf(id)` 报告类别归属，`maxPacketBytes(id)` 报告具体传输方式的单包上限。类别参数表、单包上限与接收缓冲的设计见第 23、25、27 章。
 
 ### 插件契约
 
@@ -1210,9 +1218,6 @@ namespace Io
 #include "cxx/cxx_def.h"
 #include "io/io_def.h"
 #include "io/io_types.h"
-#include "io/pendingqueue.h"
-#include "io/timingwheel.h"
-#include "io/tokenbucket.h"
 #include "io/iotransportset.h"
 
 namespace Io
@@ -1244,9 +1249,9 @@ namespace Io
 // compile_test.cpp
 #include "io/io_def.h"
 #include "io/io_types.h"
-#include "io/pendingqueue.h"
+#include "io/categorytable.h"
+#include "io/receivebuffer.h"
 #include "io/timingwheel.h"
-#include "io/tokenbucket.h"
 #include "io/endpoint.h"
 #include "io/iotransport.h"
 #include "io/iotransportset.h"
@@ -1327,6 +1332,7 @@ namespace Io
                                                  const RequestOptions &options,
                                                  const CompletionHandler &handler) = 0;
         virtual void sendOnly(Id id, const cxx::byte_array &data) = 0;
+        virtual Io::Result sendDirect(Id id, const cxx::byte_array &data) = 0;
         virtual void onPush(const PushHandler &handler) = 0;
         virtual void cancel(RequestId requestId) = 0;
 
@@ -1366,7 +1372,7 @@ namespace Io
 | `transportSet` | `IoTransportSet *` | 懒创建写缓存 |
 | `filter`、`observer`、`task` | 非 const 指针 | 钩子方法会修改自身状态 |
 | `codec`、`framer` | `const` 指针 | 方法是 `const`，核心只读调用 |
-| `flowControl` | 非 const 指针 | 插件在 `pause`/`resume` 中改连接状态 |
+| `flowControl` | 非 const 指针 | 接收缓冲满时通知插件 `onOverload(id)` |
 | `capability` | 非 const 指针 | 能力对象需经非 const 的 `queryInterface` 取回 |
 
 ### 一个必须记住的约定
@@ -1376,12 +1382,12 @@ namespace Io
 | 结局 | 返回值 | 回调 |
 | --- | --- | --- |
 | 入队成功 | `std::optional`，包含有效 `RequestId` | 之后必有且仅有一次回调 |
-| 入队被拒 | 空 `std::optional` | 立即回调 `Backpressure` |
-| 参数非法 | 空 `std::optional` | 立即回调 `InvalidArgument` |
+| 待发队列已满 | 空 `std::optional` | 立即回调 `Backpressure` |
+| 参数非法或单包超限 | 空 `std::optional` | 立即回调 `InvalidArgument` |
 
 返回值用 `std::optional`，不占用任何具体编号作为无效标记——这样请求编号的位数与取值范围完全由业务决定。
 
-回调总共五种结果：成功、超时、发送失败、取消、入队被拒。**同一请求只会有其中一种。**
+回调总共五种结果：成功、超时、发送失败、取消、入队被拒。**同一请求只会有其中一种。** 只发不收没有完成回调，队列满或单包超限时直接静默丢弃。
 
 ### 本章小结
 
@@ -1411,7 +1417,9 @@ namespace Io
 #include "cxx/cxx_def.h"
 #include "io/dataframer.h"
 #include "io/io_def.h"
+#include "io/ioflowcontrol.h"
 #include "io/iotransport.h"
+#include "io/receivebuffer.h"
 
 namespace IoBase
 {
@@ -1424,12 +1432,16 @@ namespace IoBase
 
         void notifyData(const cxx::byte_array &data);
         void setFramer(const Io::DataFramer *framer);
+        void setContext(Io::Id id, std::size_t rxBufferBytes,
+                        Io::IoFlowControl *flowControl);
 
     protected:
         bool m_opened{false};
+        Io::Id m_id{0};
         Io::DataHandler m_handler{};
-        cxx::byte_array m_rxBuffer;
+        Io::ReceiveBuffer m_rxBuffer{0};
         const Io::DataFramer *m_framer{nullptr};
+        Io::IoFlowControl *m_flowControl{nullptr};
     };
 } // namespace IoBase
 
@@ -1458,30 +1470,41 @@ void IoBase::BaseTransport::setFramer(const Io::DataFramer *framer)
     m_framer = framer;
 }
 
+void IoBase::BaseTransport::setContext(Io::Id id, std::size_t rxBufferBytes,
+                                       Io::IoFlowControl *flowControl)
+{
+    m_id = id;
+    m_rxBuffer = Io::ReceiveBuffer{rxBufferBytes};
+    m_flowControl = flowControl;
+}
+
 void IoBase::BaseTransport::notifyData(const cxx::byte_array &data)
 {
-    m_rxBuffer += data;
-
-    if (m_rxBuffer.size() > DEFAULT_MAX_RX_BUFFER_SIZE)
+    if (!m_rxBuffer.append(data))
     {
-        LOG_ERROR("receive buffer overflow. size:%zu", m_rxBuffer.size());
-        m_rxBuffer.clear();
-        return;
+        LOG_ERROR("receive buffer full. id:%llu", m_id);
+        if (m_flowControl)
+        {
+            m_flowControl->onOverload(m_id);
+        }
+        return;                       // 丢弃新到达的数据
     }
 
     if (nullptr == m_framer)
     {
+        const cxx::byte_array frame = m_rxBuffer.data();
+        m_rxBuffer.consume(m_rxBuffer.size());
+        if (m_handler)
+        {
+            m_handler(frame);
+        }
         return;
     }
 
     std::vector<cxx::byte_array> frames;
     std::size_t consumed{0};
-    m_framer->split(m_rxBuffer, frames, consumed);
-
-    if (consumed > 0)
-    {
-        m_rxBuffer.erase(m_rxBuffer.begin(), m_rxBuffer.begin() + consumed);
-    }
+    m_framer->split(m_rxBuffer.data(), frames, consumed);
+    m_rxBuffer.consume(consumed);
 
     for (const auto &frame : frames)
     {
@@ -1497,9 +1520,9 @@ void IoBase::BaseTransport::notifyData(const cxx::byte_array &data)
 
 TCP 是字节流，没有消息边界。一次 `send` 的内容可能被拆成多块到达，也可能多块合成一块到达。
 
-缓冲区把字节攒起来，等凑够一整条报文再交给上层。
+缓冲区把字节攒起来，等凑够一整条报文再交给上层。每个 `IoTransport` 都持有自己独立的 `ReceiveBuffer`，容量按所属类别从 `IoConfig` 取（网络 64 KB、CAN 8 KB、串口 16 KB、USB 16 KB）。
 
-> **警告**：缓冲必须有上限。对端可能只发半包就再也不发了，没有上限内存会一直涨直到进程被杀掉。
+> **警告**：缓冲必须有上限。对端可能只发半包就再也不发了，没有上限内存会一直涨直到进程被杀掉。缓冲满时丢弃新到达的数据，并通过 `IoFlowControl::onOverload(id)` 上报过载，详见第 25 章。
 
 ### basetransportset.h
 
@@ -1512,8 +1535,6 @@ TCP 是字节流，没有消息边界。一次 `send` 的内容可能被拆成�
 #ifndef IOBASE_BASETRANSPORTSET_H
 #define IOBASE_BASETRANSPORTSET_H
 
-#include <atomic>
-#include <deque>
 #include <map>
 #include <memory>
 
@@ -1530,18 +1551,18 @@ namespace IoBase
 
         Io::IoTransport *transport(Io::Id id) override;
         Io::Iid categoryOf(Io::Id id) const override;
-        const std::vector<const Io::DomainSpec *> &domainSpecs() const override;
+        std::size_t maxPacketBytes(Io::Id id) const override;
 
     protected:
         virtual Io::IoTransport *createTransport(Io::Id id) = 0;
 
         void addCategory(Io::Id id, const Io::Iid &categoryId);
-        void addDomainSpec(const Io::DomainSpec *spec);
+        void addPacketLimit(Io::Id id, std::size_t limit);
 
     private:
         std::map<Io::Id, std::unique_ptr<Io::IoTransport>> m_transports;
         std::map<Io::Id, Io::Iid> m_categories;
-        std::vector<const Io::DomainSpec *> m_domainSpecs;
+        std::map<Io::Id, std::size_t> m_packetLimits;
     };
 } // namespace IoBase
 
@@ -1575,24 +1596,46 @@ Io::IoTransport *IoBase::BaseTransportSet::transport(Io::Id id)
     m_transports.emplace(id, std::unique_ptr<Io::IoTransport>(transport));
     return transport;
 }
+
+Io::Iid IoBase::BaseTransportSet::categoryOf(Io::Id id) const
+{
+    auto iter = m_categories.find(id);
+    return (m_categories.end() == iter) ? Io::Iid{} : iter->second;
+}
+
+std::size_t IoBase::BaseTransportSet::maxPacketBytes(Io::Id id) const
+{
+    auto iter = m_packetLimits.find(id);
+    return (m_packetLimits.end() == iter) ? 0 : iter->second;
+}
+
+void IoBase::BaseTransportSet::addCategory(Io::Id id, const Io::Iid &categoryId)
+{
+    m_categories[id] = categoryId;
+}
+
+void IoBase::BaseTransportSet::addPacketLimit(Io::Id id, std::size_t limit)
+{
+    m_packetLimits[id] = limit;
+}
 ```
 
-**懒创建**：第一次用到某个通道编号时才创建传输对象，用了就缓存。
+**懒创建**：第一次用到某个通道编号时才创建传输对象，用了就缓存。类别与单包上限在 `createTransport(id)` 里随通道一起登记。
 
 ### 派生类要做什么
-
-只剩三件事：
 
 | 方法 | 职责 | 失败情形 |
 | --- | --- | --- |
 | `open` | 建立连接，置 `m_opened = true` | 连接失败、参数非法 |
-| `send` | 把字节交给通信库 | 连接未开、缓冲满 |
+| `send` | 把字节交给通信库 | 连接未开、底层发送失败 |
 | `close` | 关闭连接，清 `m_opened` | — |
+| `categoryOf` | 返回通道所属类别标识 | — |
+| `maxPacketBytes` | 返回通道的单包上限 | — |
 
 ### 本章小结
 
-- `BaseTransport` 管接收缓冲与解包，派生类只管打开/发送/关闭。
-- `BaseTransportSet` 按通道编号懒创建并缓存。
+- `BaseTransport` 持有独立 `ReceiveBuffer`，负责接收缓冲与解包，派生类只管打开/发送/关闭。
+- `BaseTransportSet` 按通道编号懒创建并缓存，同时记录类别与单包上限。
 - 接收缓冲必须有上限。
 
 ---
@@ -1734,7 +1777,7 @@ void Io::IoLoopImpl::tick()
 
 **为什么用 `wait_for` 而不是 `wait`**
 
-`wait` 会一直睡到有人投递任务。定时任务（超时扫描、心跳）就永远没机会执行了。`wait_for` 带 1ms 超时，每毫秒醒一次，醒来即使没任务也继续跑循环——这就是"每拍"的由来。
+`wait` 会一直睡到有人投递任务。定时任务（超时扫描、探活）就永远没机会执行了。`wait_for` 带 1ms 超时，每毫秒醒一次，醒来即使没任务也继续跑循环——这就是"每拍"的由来。
 
 **为什么执行任务前要解锁**
 
@@ -1847,7 +1890,7 @@ void Io::IoLoopImpl::addFlowControl(IoFlowControl *flowControl)
 }
 ```
 
-前三个是多实例（可以有多个过滤器、多个观察者、多个任务），后三个是单实例（一个协议只有一个编解码器、一个分帧器、一个背压控制器）。
+前三个是多实例（可以有多个过滤器、多个观察者、多个任务），后三个是单实例（一个协议只有一个编解码器、一个分帧器、一个过载通知控制器）。
 
 ### 能力注册与查询
 
@@ -1965,7 +2008,7 @@ capability ok
 
 钩子对象和能力对象的**所有权归调用方**。核心只保存指针，不负责销毁。
 
-所以调用方要保证：核心停止运行之前，这些对象一直活着。
+所以调用方要保证：核心停止运行前，这些对象一直活着。
 
 ### 本章小结
 
@@ -1996,9 +2039,6 @@ capability ok
 #include "cxx/cxx_def.h"
 #include "io/io_def.h"
 #include "io/io_types.h"
-#include "io/pendingqueue.h"
-#include "io/timingwheel.h"
-#include "io/tokenbucket.h"
 
 namespace Io
 {
@@ -2441,26 +2481,21 @@ Io::IoTransport *LibhvPlugin::LibhvTransportSet::createTransport(Io::Id)
 }
 ```
 
-插件还要声明每个通道属于哪个传输类别，以及本插件提供的资源约束实例。libhv 插件的 TCP、UDP、WebSocket 都走网卡，归入网络类：
+插件还要声明每个通道属于哪个传输类别，以及该通道的单包上限。libhv 插件的 TCP、UDP、WebSocket 都走网卡，归入网络类；但它们的单包上限按各自传输方式分别声明：
 
 ```cpp
 Io::IoTransport *LibhvPlugin::LibhvTransportSet::createTransport(Io::Id id)
 {
     addCategory(id, App::NETWORK_CATEGORY_ID);       // 网络类
+    // 按实际传输方式声明单包上限（入口校验）
+    addPacketLimit(id, Io::DEFAULT_TCP_MAX_PACKET_BYTES);
     return new(std::nothrow) LibhvTransport();
-}
-
-LibhvPlugin::LibhvTransportSet::LibhvTransportSet()
-{
-    auto *spec = new Io::ByteDomainSpec();
-    spec->m_categoryId = App::NETWORK_CATEGORY_ID;
-    spec->m_maxPendingBytes = 64 * 1024;
-    spec->m_pacingInterval = Io::Duration{1};
-    addDomainSpec(spec);
 }
 ```
 
-`NETWORK_CATEGORY_ID` 是本工程约定的类别标识。多个插件用同一个标识，就自动归入同一类别、共享一套配额。插件没有填写的参数（窗口大小、队列上限、令牌桶速率）由核心采用 `IoConfig` 的默认参数补齐；接收缓冲与接收队列的水位属于每通道参数，由配置统一给出，不在类别声明里。
+上面的 `createTransport` 以 WebSocket 通道为例，TCP/WebSocket 共用 65536 B 上限；若该编号对应 UDP 通道，则声明 `Io::DEFAULT_UDP_MAX_PACKET_BYTES`（1200 B），ICMP 同理。
+
+`NETWORK_CATEGORY_ID` 由 `Io::makeCategoryId(Io::NETWORK_CATEGORY_TAG)` 构造，多个插件用同一个标识就自动归入同一类别、共享一套待发队列与在途窗口。队列容量、窗口大小、单包上限与接收缓冲容量全部由 `IoConfig` 中的 `DEFAULT_*` 变量给出，插件只需声明通道的类别与单包上限，不必实现任何限流逻辑。
 
 ### 关键：回调在插件线程
 
@@ -2535,12 +2570,11 @@ Io::Result LibhvPlugin::LibhvTransport::send(const cxx::byte_array &data)
 #include "cxx/cxx_def.h"
 #include "io/io_def.h"
 #include "io/io_types.h"
-#include "io/pendingqueue.h"
-#include "io/timingwheel.h"
-#include "io/tokenbucket.h"
 
 namespace Io
 {
+    class CategoryTable;
+
     enum class RequestState : uint8_t
     {
         Pending,
@@ -2561,12 +2595,12 @@ namespace Io
 
         TimePoint requestDeadline{};
         TimePoint attemptDeadline{};
-        TimePoint enqueueTime{};
-        TimePoint sendTime{};
 
         RequestOptions options{};
         CompletionHandler handler{};
 
+        BudgetClass budgetClass{BudgetClass::Short};
+        bool awaitsReply{true};   // 是否等待应答；只发不收为 false
         RequestState state{RequestState::Pending};
     };
 
@@ -2590,14 +2624,14 @@ namespace Io
 #endif // IO_REQUESTENGINE_H
 ```
 
-**四个时间戳各有分工**：
+**两个时间戳各有分工**：
 
 | 字段 | 记录什么 | 用在哪 |
 | --- | --- | --- |
 | `requestDeadline` | 总预算到期时刻 | 判定请求是否彻底结束 |
 | `attemptDeadline` | 本次尝试到期时刻 | 判定要不要重传 |
-| `enqueueTime` | 入队时刻 | 老化提升、排队年龄检查 |
-| `sendTime` | 本次发出时刻 | 采集 RTT 样本 |
+
+排队时间算在总预算里，但不需要记录入队时刻或估算排队延迟——队列满时新包直接丢弃，不会长时间堆积。
 
 **generation 是版本号**，作用见第 22 章。
 
@@ -2624,8 +2658,8 @@ public:
 private:
     void finish(RequestContext &ctx, Status status, const cxx::byte_array &data);
     void cleanupOrders(RequestId requestId);
-    double drainRate() const;
     IoTransport *transportOf(Id id) const;
+    IoTransportSet *transportSetOf(Id id) const;
     Iid categoryOf(Id id) const;
 
     std::map<WireSeq, RequestId> m_orders;
@@ -2637,27 +2671,37 @@ private:
 
     IoConfig m_config;
     std::vector<IoTransportSet *> m_transportSets;
-    std::map<Iid, TrafficDomain *> m_domains;
-    std::map<Iid, PendingQueue> m_pending;
+    CategoryTable m_categories;
     TimingWheel m_wheel;
+    std::map<Id, DirectCounter> m_directCounters;
 
     const SequenceCodec *m_codec{nullptr};
     const DataFramer *m_framer{nullptr};
     std::vector<IoFilter *> m_filters;
     std::vector<IoObserver *> m_observers;
     PushHandler m_pushHandler;
-
-    std::deque<Duration> m_rttSamples;
 };
 ```
 
 `m_payloads` 存原始数据。重传时要用原始数据重新编码（因为序号变了），不能拿上次编好序号的版本改。
 
-`drainRate()` 返回所属类别的窗口排出速率（包/秒），由窗口大小与实测 RTT 算出，第 24 章说明。
+`m_categories` 是类别参数表：按 `Iid` 维护每个类别的待发队列与在途窗口，具体实现见第 20、23 章。
 
-`transportOf(id)` 与 `categoryOf(id)` 是两个查询助手：在全部插件的 `m_transportSets` 中按 `Io::Id` 找到所属集合，再取传输对象或传输类别标识：
+`transportOf(id)`、`transportSetOf(id)` 与 `categoryOf(id)` 是三个查询助手：在全部插件的 `m_transportSets` 中按 `Io::Id` 找到所属集合，再取传输对象、单包上限或类别标识：
 
 ```cpp
+Io::IoTransportSet *Io::RequestEngine::transportSetOf(Id id) const
+{
+    for (auto *set : m_transportSets)
+    {
+        if (nullptr != set->transport(id))
+        {
+            return set;
+        }
+    }
+    return nullptr;
+}
+
 Io::IoTransport *Io::RequestEngine::transportOf(Id id)
 {
     for (auto *set : m_transportSets)
@@ -2672,14 +2716,8 @@ Io::IoTransport *Io::RequestEngine::transportOf(Id id)
 
 Io::Iid Io::RequestEngine::categoryOf(Id id) const
 {
-    for (auto *set : m_transportSets)
-    {
-        if (auto *transport = set->transport(id))
-        {
-            return set->categoryOf(id);
-        }
-    }
-    return {};
+    auto *set = transportSetOf(id);
+    return (nullptr == set) ? Io::Iid{} : set->categoryOf(id);
 }
 ```
 
@@ -2694,20 +2732,32 @@ std::optional<RequestId> Io::RequestEngine::submit(Id id, const cxx::byte_array 
 {
     const TimePoint now = std::chrono::steady_clock::now();
 
+    // 单包上限在入口校验，超限直接拒绝
+    auto *set = transportSetOf(id);
+    if (nullptr == set || data.size() > set->maxPacketBytes(id))
+    {
+        if (handler)
+        {
+            handler(0, Io::Result{Io::Status::InvalidArgument}, {});
+        }
+        return std::nullopt;
+    }
+
     RequestContext ctx;
     ctx.requestId = m_nextRequestId++;
     ctx.id = id;
     ctx.options = options;
     ctx.handler = handler;
     ctx.requestDeadline = now + options.timeout * (options.maxRetries + 1);
-    ctx.enqueueTime = now;
     ctx.state = RequestState::Pending;
 
-    // 入队准入：按所属类别的排队深度估算，排到队也来不及就直接拒
-    const auto &queue = m_pending[categoryOf(id)];
-    const auto estimatedWait = std::chrono::duration_cast<Duration>(
-        std::chrono::duration<double>(queue.size() / this->drainRate()));
-    if (now + estimatedWait >= ctx.requestDeadline)
+    // 按总预算定预算类别：控制命令走短预算类，长途传输走长预算类
+    const auto budget = options.timeout * (options.maxRetries + 1);
+    ctx.budgetClass = (budget <= m_config.longRequestBudget) ? BudgetClass::Short
+                                                             : BudgetClass::Long;
+
+    auto &quota = m_categories.quota(categoryOf(id));
+    if (!quota.pending.push(ctx))             // 该类别的队列满：丢弃新包
     {
         ctx.handler(ctx.requestId, Io::Result{Io::Status::Backpressure}, {});
         return std::nullopt;
@@ -2715,101 +2765,134 @@ std::optional<RequestId> Io::RequestEngine::submit(Id id, const cxx::byte_array 
 
     m_contexts.emplace(ctx.requestId, ctx);
     m_payloads.emplace(ctx.requestId, data);
-    m_pending[categoryOf(id)].push(ctx);
-    m_domains[categoryOf(id)]->onEnqueued();      // 待发计数加一
     return ctx.requestId;
 }
 ```
 
-**为什么要有准入检查**：一个请求最多活 `T × (K + 1)`。如果按当前排队速度它排到队就已经超预算了，那让它占着队列位置干等到超时毫无意义。直接在入口拒绝，调用方能立刻知道结果。
+入口只做三件事：校验单包上限、按总预算定预算类别、进入该类别对应的优先队列。队列满立即回调 `Backpressure` 并返回空 `optional`，调用方当场就知道结果，不必等超时。
 
 ### 派发
 
 ```cpp
 void Io::RequestEngine::dispatch(TimePoint now)
 {
-    for (auto &[categoryId, queue] : m_pending)
+    for (auto &[categoryId, quota] : m_categories.quotas())
     {
-        if (queue.empty())
+        // 派发顺序：先长预算队列，后短预算队列
+        for (const auto budgetClass : {BudgetClass::Long, BudgetClass::Short})
         {
-            continue;
+            const auto available = (budgetClass == BudgetClass::Long)
+                                       ? m_categories.availableLong(categoryId)
+                                       : m_categories.availableShort(categoryId);
+
+            for (std::size_t i = 0; i < available; ++i)
+            {
+                RequestContext ctx;
+                if (!quota.pending.peek(budgetClass, ctx))   // 只看不取
+                {
+                    break;
+                }
+
+                if (ctx.state == RequestState::Canceled)       // 已取消：出队丢弃
+                {
+                    quota.pending.pop(budgetClass, ctx);
+                    continue;
+                }
+
+                // 第一次超时检查（只发不收不判超时）
+                if (ctx.awaitsReply && now >= ctx.requestDeadline)
+                {
+                    quota.pending.pop(budgetClass, ctx);
+                    finish(ctx, Io::Status::Timeout, {});
+                    continue;
+                }
+
+                // 单通道在途上限
+                if (!m_categories.canSend(categoryId, ctx.id))
+                {
+                    break;                                    // 本拍不再为该通道取数
+                }
+
+                quota.pending.pop(budgetClass, ctx);
+                sendOne(ctx, categoryId, now);
+
+                // 同时在途总量上限
+                if (m_categories.inflightTotal(categoryId) >=
+                    m_categories.quota(categoryId).maxInflightTotal)
+                {
+                    break;
+                }
+            }
         }
-
-        TrafficDomain *domain = m_domains[categoryId];
-        RequestContext ctx;
-        if (!queue.pop(ctx, now))
-        {
-            continue;
-        }
-        domain->onDequeued();                  // 待发计数减一
-
-        // 单通道在途上限：防止一个通道独占整类配额
-        if (该通道在途数 >= 单通道在途上限)
-        {
-            queue.push(ctx);
-            domain->onEnqueued();              // 退回队列，计数加回
-            continue;
-        }
-
-        // 第一次超时检查
-        if (now >= ctx.requestDeadline)
-        {
-            finish(ctx, Io::Status::Timeout, {});
-            continue;
-        }
-
-        // 准备发送
-        ctx.wireSeq = m_nextWireSeq++;
-        m_orders[ctx.wireSeq] = ctx.requestId;
-
-        cxx::byte_array payload = m_payloads[ctx.requestId];
-        if (m_codec && !m_codec->encode(payload, ctx.wireSeq))
-        {
-            m_orders.erase(ctx.wireSeq);
-            finish(ctx, Io::Status::SendFailed, {});
-            continue;
-        }
-
-        for (auto *filter : m_filters)
-        {
-            payload = filter->onSend(payload);
-        }
-
-        // 第二次超时检查
-        if (now >= ctx.requestDeadline)
-        {
-            m_orders.erase(ctx.wireSeq);
-            finish(ctx, Io::Status::Timeout, {});
-            continue;
-        }
-
-        const std::size_t cost = domain->costOf(payload);
-        if (!domain->tryAcquire(cost, now))
-        {
-            queue.push(ctx);              // 所属类别配额不足，退回本类别队列
-            domain->onEnqueued();          // 退回队列，计数加回
-            continue;
-        }
-
-        Io::Result result = transportOf(ctx.id)->send(payload);
-        if (!result)
-        {
-            m_orders.erase(ctx.wireSeq);
-            finish(ctx, Io::Status::SendFailed, {});
-            continue;
-        }
-
-        domain->onSent(cost, now);
-        ctx.attemptDeadline = std::min(now + ctx.options.timeout, ctx.requestDeadline);
-        ctx.sendTime = now;
-        ctx.state = RequestState::Inflight;
-        ctx.generation += 1;
-
-        m_inflight.push_back(ctx);
-        m_wheel.add(makeEntry(ctx, TimerKind::Attempt, ctx.attemptDeadline), now);
     }
 }
+
+void Io::RequestEngine::sendOne(const RequestContext &ctx, const Iid &categoryId, TimePoint now)
+{
+    RequestContext item = ctx;
+    item.wireSeq = m_nextWireSeq++;               // 每次发送都有唯一序号
+    if (item.awaitsReply)
+    {
+        m_orders[item.wireSeq] = item.requestId;  // 只有等待应答的才登记映射
+    }
+
+    cxx::byte_array payload = m_payloads[item.requestId];
+    if (m_codec && !m_codec->encode(payload, item.wireSeq))
+    {
+        if (item.awaitsReply)
+        {
+            m_orders.erase(item.wireSeq);
+            finish(item, Io::Status::SendFailed, {});
+        }
+        return;
+    }
+
+    for (auto *filter : m_filters)
+    {
+        payload = filter->onSend(payload);
+    }
+
+    // 第二次超时检查（只发不收不判超时）
+    if (item.awaitsReply && now >= item.requestDeadline)
+    {
+        m_orders.erase(item.wireSeq);
+        finish(item, Io::Status::Timeout, {});
+        return;
+    }
+
+    Io::Result result = transportOf(item.id)->send(payload);
+    if (!result)
+    {
+        if (item.awaitsReply)
+        {
+            m_orders.erase(item.wireSeq);
+            finish(item, Io::Status::SendFailed, {});
+        }
+        return;
+    }
+
+    if (!item.awaitsReply)
+    {
+        // 只发不收：不记 orders、不占在途名额、不进时间轮
+        m_payloads.erase(item.requestId);
+        return;
+    }
+
+    m_categories.onSent(categoryId, item.id, item.budgetClass);
+    item.attemptDeadline = std::min(now + item.options.timeout, item.requestDeadline);
+    item.state = RequestState::Inflight;
+    item.generation += 1;
+
+    m_inflight.push_back(item);
+    m_wheel.add(makeEntry(item, TimerKind::Attempt, item.attemptDeadline), now);
+}
 ```
+
+三个要点：
+
+- **有名额才取**：名额由 `availableShort` / `availableLong` 算出，对方没有排队需求时可占满整个窗口，对方有需求时退回保底池。
+- **只看不取**：堆顶不满足条件时先留着，不放回队尾——堆本来就是有序的，放回去会破坏排序。
+- **作废请求直接丢**：请求被取消时把状态置为 `Canceled`，出队时跳过并丢弃。堆不支持 O(1) 的任意删除，用标记避免退化成线性扫描。
 
 ### 为什么要检查两次超时
 
@@ -2847,12 +2930,7 @@ void Io::RequestEngine::handleData(Id id, const cxx::byte_array &data, TimePoint
     }
 
     RequestContext &ctx = ctxIter->second;
-    ctx.state = RequestState::Completed;
-    ctx.generation += 1;                  // 使轮中旧条目失效
-    m_rttSamples.push_back(now - ctx.sendTime);   // 采集 RTT 样本
-
-    ctx.handler(requestId, Io::Result{Io::Status::Ok}, data);
-    finish(ctx, Io::Status::Ok, {});
+    finish(ctx, Io::Status::Ok, data);
 }
 ```
 
@@ -2862,6 +2940,9 @@ void Io::RequestEngine::handleData(Id id, const cxx::byte_array &data, TimePoint
 void Io::RequestEngine::finish(RequestContext &ctx, Io::Status status,
                                const cxx::byte_array &data)
 {
+    // 还没发出或已结束的请求不占在途名额，不需要归还
+    const auto wasInflight = (ctx.state == RequestState::Inflight);
+
     switch (status)
     {
     case Io::Status::Ok:
@@ -2884,6 +2965,12 @@ void Io::RequestEngine::finish(RequestContext &ctx, Io::Status status,
     if (ctx.handler)
     {
         ctx.handler(ctx.requestId, Io::Result{status}, data);
+    }
+
+    // 归还所属类别占用的在途名额
+    if (wasInflight)
+    {
+        m_categories.onCompleted(categoryOf(ctx.id), ctx.id, ctx.budgetClass);
     }
 
     cleanupOrders(ctx.requestId);
@@ -2979,7 +3066,6 @@ void Io::RequestEngine::onTimeout(const TimerEntry &entry, TimePoint now)
         return;
     }
 
-    ctx.sendTime = now;
     ctx.generation += 1;
     m_wheel.add(makeEntry(ctx, TimerKind::Attempt, ctx.attemptDeadline), now);
 
@@ -3012,37 +3098,36 @@ void Io::RequestEngine::cancel(RequestId requestId)
 ```cpp
 void Io::RequestEngine::sendOnly(Id id, const cxx::byte_array &data)
 {
-    const TimePoint now = std::chrono::steady_clock::now();
-
-    TrafficDomain *domain = m_domains[categoryOf(id)];
-    if (!domain->tryAcquire(data.size(), now))
+    auto *set = transportSetOf(id);
+    if (nullptr == set || data.size() > set->maxPacketBytes(id))
     {
-        for (auto *observer : m_observers)
-        {
-            observer->onBackpressure(id);
-        }
+        return;                              // 单包超限，静默丢弃
+    }
+
+    const Iid categoryId = categoryOf(id);
+    auto &quota = m_categories.quota(categoryId);
+
+    RequestContext ctx;
+    ctx.requestId = m_nextRequestId++;       // 唯一编号，用于取回原始数据
+    ctx.id = id;
+    ctx.awaitsReply = false;                // 不等应答，不判超时，不占名额
+    ctx.state = RequestState::Pending;
+
+    if (!quota.pending.push(ctx))            // 该类别的队列满：静默丢弃
+    {
         return;
     }
 
-    cxx::byte_array payload = data;
-    const WireSeq seq = m_nextWireSeq++;
-    if (m_codec && !m_codec->encode(payload, seq))
-    {
-        return;
-    }
-
-    for (auto *filter : m_filters)
-    {
-        payload = filter->onSend(payload);
-    }
-
-    domain->onSent(domain->costOf(payload), now);
-    transportOf(id)->send(payload);
-    // 不记 orders，不进 inflight，不进时间轮
+    m_payloads.emplace(ctx.requestId, data);
+    // 不记 orders，不占在途名额，不进时间轮
 }
 ```
 
-只发不收走所属类别的配额，与请求-应答的待发队列隔离；过载时优先削减这类无需确认的流量。
+只发不收与请求-应答共用所属类别的待发队列，因此同样受队列容量保护，也同样按预算类别分队列；它不占用在途名额、不等待应答、没有完成回调，单包超限或队列满时静默丢弃。
+
+**为什么它也要排队**：如果只发不收直接发送，它就会绕过队列的容量限制，业务一拥塞时内存和链路都会被这类数据占满。排队意味着它和业务数据共享同一个"有界的门"，谁都不可能无限堆积。
+
+需要"立即发出去、不排队"的场景，用直发通道 `sendDirect`，见第 20 章。
 
 ### 验证
 
@@ -3092,7 +3177,7 @@ private:
 - 重传换新序号，映射表要一次删干净。
 - 代次机制保证已结束的请求不会收到第二次回调。
 - 发送失败与超时分两种结果，失败不重传。
-- 入队前做准入检查，注定超时的请求直接拒。
+- 入口校验单包上限；待发队列满时丢弃新包，回调 `Backpressure`；只发不收静默丢弃。
 
 ---
 
@@ -3296,22 +3381,34 @@ framer ok
 
 ---
 
-## 第 19 章 心跳能力
+## 第 19 章 在线状态能力
 
-心跳是能力，同时也是周期任务。
+在线状态能力属于上层业务。核心不内置任何探活代码，只提供四块积木：
 
-### 接口
+| 积木 | 作用 |
+| --- | --- |
+| `IoObserver` | 收发事件，提供"有数据在流动"的证据 |
+| `IoTask` | 每拍回调，用于周期调度 |
+| `IoCapability` | 能力的注册与查询 |
+| `sendDirect` | 直发通道，不排队、不占名额 |
+
+为什么放在上层：探活方式会随业务变化，可能是请求-应答、订阅推送，也可能是周期扫描。核心不应该认识这些语义。
+
+### 唯一需要推导的参数
+
+探活只有两个业务输入：**发送周期**和**判离线次数**。其余时间参数都由一个函数一次性推导出来，避免周期改了、别处忘改。
 
 ```cpp
 /**
  * @file heartbeat.h
- * @brief Declares the heartbeat capability.
+ * @brief Declares the liveness capability provided by the upper layer.
  */
 
 #ifndef IOCAPACITIES_HEARTBEAT_H
 #define IOCAPACITIES_HEARTBEAT_H
 
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "cxx/cxx_def.h"
@@ -3321,6 +3418,36 @@ framer ok
 
 namespace Io
 {
+    struct HeartbeatTiming
+    {
+        Duration timeout{};      // 应答超时：多久没等到应答算这次探活失败
+        Duration tolerance{};    // 离线容忍窗口：多久没消息算掉线
+        int directSendLimit{0};  // 每通道每秒直发上限
+    };
+
+    HeartbeatTiming deriveHeartbeatTiming(Duration interval, int missLimit);
+
+    /**
+     * @brief Defines how liveness is probed.
+     */
+    class HeartbeatProbe
+    {
+    public:
+        DELETE_CLASS_DEFAULT_OPERATION_V(HeartbeatProbe);
+
+        void setEvidenceHandler(std::function<void(Id, const TimePoint &)> handler);
+
+        virtual void start(Id id, const Endpoint &endpoint) = 0;
+        virtual void stop(Id id) = 0;
+        virtual void probe(Id id, const TimePoint &now) = 0;
+
+    protected:
+        void reportEvidence(Id id, const TimePoint &now);
+
+    private:
+        std::function<void(Id, const TimePoint &)> m_evidenceHandler;
+    };
+
     class Heartbeat : public IoCapability, public IoTask
     {
     public:
@@ -3331,10 +3458,11 @@ namespace Io
         void missLimit(int value);
         void addTarget(Id id, const Endpoint &endpoint);
         void removeTarget(Id id);
+        void setProbe(std::unique_ptr<HeartbeatProbe> probe);
         void online(const std::function<void(Id, bool)> &handler);
 
         void tick(const TimePoint &now) override;
-        void markAlive(Id id);
+        void markAlive(Id id, const TimePoint &now);
 
     private:
         struct Target
@@ -3343,12 +3471,21 @@ namespace Io
             Endpoint endpoint{};
             int missed{0};
             bool online{true};
+            TimePoint lastSendTime{};
         };
+
+        void rebuildSlots();
 
         bool m_enabled{false};
         Duration m_interval{DEFAULT_HEARTBEAT_INTERVAL};
-        int m_missLimit{DEFAULT_MISS_LIMIT};
+        int m_missLimit{DEFAULT_HEARTBEAT_MISS_LIMIT};
+        HeartbeatTiming m_timing{deriveHeartbeatTiming(DEFAULT_HEARTBEAT_INTERVAL,
+                                                      DEFAULT_HEARTBEAT_MISS_LIMIT)};
+        std::size_t m_slots{static_cast<std::size_t>(DEFAULT_HEARTBEAT_INTERVAL.count()
+                                                     / DEFAULT_TICK_INTERVAL.count())};
         std::vector<Target> m_targets;
+        std::vector<std::vector<std::size_t>> m_slotGroups;   // 存目标下标，不存副本
+        std::unique_ptr<HeartbeatProbe> m_probe;
         std::function<void(Id, bool)> m_onlineHandler;
     };
 } // namespace Io
@@ -3356,7 +3493,109 @@ namespace Io
 #endif // IOCAPACITIES_HEARTBEAT_H
 ```
 
-### 目标管理
+### 推导函数
+
+```cpp
+Io::HeartbeatTiming Io::deriveHeartbeatTiming(const Duration interval, const int missLimit)
+{
+    HeartbeatTiming timing{};
+
+    // 应答超时：周期的 0.6 倍，限幅在 [200ms, 3000ms]，且严格小于周期
+    const auto upper{std::max<std::int64_t>(
+        1, std::min<std::int64_t>(
+            HEARTBEAT_TIMEOUT_MAX.count(),
+            interval.count() - HEARTBEAT_TICK.count()))};
+    const auto lower{std::min<std::int64_t>(
+        HEARTBEAT_TIMEOUT_MIN.count(), upper)};
+    const auto raw{static_cast<std::int64_t>(
+        interval.count() * HEARTBEAT_TIMEOUT_RATIO)};
+    timing.timeout = Duration{std::clamp<std::int64_t>(raw, lower, upper)};
+
+    // 离线容忍窗口：周期 × 判离线次数
+    timing.tolerance = interval * std::max(1, missLimit);
+
+    // 直发上限：每秒基准次数的两倍
+    const auto perSecond{1000 / std::max<std::int64_t>(interval.count(), 1)};
+    timing.directSendLimit = static_cast<int>(
+        std::max<std::int64_t>(1, perSecond * 2));
+
+    return timing;
+}
+```
+
+| 输出 | 怎么来的 | 干什么用 |
+| --- | --- | --- |
+| `timeout` | `0.6 × 周期`，限幅 `[200ms, 3000ms]`，小于「周期 − 1ms」 | 判定单次探活的应答算不算数 |
+| `tolerance` | `周期 × 判离线次数` | 判定多久没有存活证据算掉线 |
+| `directSendLimit` | `2 × 每秒基准次数`，基准 = `1000 / 周期` | 限制本通道每秒能直发几个包 |
+
+三条约束的来由：
+
+- **超时必须小于周期**：否则这次探活还没判失败，下一次已经发出，同一个目标会有两个探针在飞，漏答计数就乱了。
+- **超时必须大于典型往返时延**：否则网络稍有抖动，健康设备就被误判掉线，所以留 200 ms 下限。
+- **周期调大时超时封顶**：周期取 30 秒时，单次判定也不必等满 30 秒，3 秒封顶足够覆盖抖动。
+
+**直发上限取两倍**：基准是每秒一次，一倍余量留给抖动（比如刚发完紧接着来一次重发），再多就属于异常流量。代入周期 1000 ms、判离线 3 次：`timeout = 600 ms`、`tolerance = 3000 ms`、`directSendLimit = 2`。
+
+### 三种探活形态
+
+策略只负责"制造证据"，判定与通知由能力统一做。
+
+```cpp
+/**
+ * @file requestreplyprobe.h
+ * @brief Probes liveness by sending a request and waiting for its reply.
+ */
+
+#ifndef IOCAPACITIES_REQUESTREPLYPROBE_H
+#define IOCAPACITIES_REQUESTREPLYPROBE_H
+
+#include "io/endpoint.h"
+#include "io/ioloop.h"
+
+namespace Io
+{
+    class RequestReplyProbe : public HeartbeatProbe
+    {
+    public:
+        DELETE_CLASS_DEFAULT_OPERATION_V(RequestReplyProbe);
+
+        explicit RequestReplyProbe(IoLoop *loop) : m_loop(loop) {}
+
+        void start(Id id, const Endpoint &endpoint) override
+        {
+            // 请求-应答式不需要额外的准备动作
+        }
+
+        void stop(Id id) override {}
+
+        void probe(Id id, const TimePoint &now) override
+        {
+            // 每拍对被点名的目标发一个探针
+            m_loop->sendDirect(id, makeProbePayload(id));
+        }
+
+    private:
+        IoLoop *m_loop{nullptr};
+    };
+} // namespace Io
+
+#endif // IOCAPACITIES_REQUESTREPLYPROBE_H
+```
+
+`probe(id, now)` 每次只处理一个目标：能力已经算好了这一拍该轮到哪些目标，策略不需要知道目标总数，也不需要自己分槽。
+
+| 形态 | 做法 | 证据来源 |
+| --- | --- | --- |
+| 请求-应答式 | 周期直发探针 | 收到该通道的应答数据 |
+| 订阅推送式 | `start` 时订阅一次，之后不再发 | 服务端定时推送的数据 |
+| 周期扫描式 | 周期发起查询或枚举 | 查询成功返回结果 |
+
+三种形态都通过 `reportEvidence(id, now)` 把证据交给能力，能力据此清零漏答计数。同一台设备无论用哪种形态，在线结论都从 `online(id, bool)` 这一个出口出去。
+
+### 周期与阈值怎么改
+
+周期与判离线次数是仅有的两个业务参数，改动它们之后要把推导结果与槽分组一起更新：
 
 ```cpp
 void Io::Heartbeat::enabled(bool value)
@@ -3367,11 +3606,14 @@ void Io::Heartbeat::enabled(bool value)
 void Io::Heartbeat::interval(const Duration &value)
 {
     m_interval = value;
+    m_timing = deriveHeartbeatTiming(m_interval, m_missLimit);   // 重新推导
+    rebuildSlots();                                              // 槽数随周期变化
 }
 
 void Io::Heartbeat::missLimit(int value)
 {
     m_missLimit = value;
+    m_timing = deriveHeartbeatTiming(m_interval, m_missLimit);   // 重新推导
 }
 
 void Io::Heartbeat::addTarget(Id id, const Endpoint &endpoint)
@@ -3389,6 +3631,7 @@ void Io::Heartbeat::addTarget(Id id, const Endpoint &endpoint)
     target.id = id;
     target.endpoint = endpoint;
     m_targets.push_back(target);
+    rebuildSlots();                                              // 目标变了，分组要重建
 }
 
 void Io::Heartbeat::removeTarget(Id id)
@@ -3397,58 +3640,57 @@ void Io::Heartbeat::removeTarget(Id id)
     {
         if (iter->id == id)
         {
+            m_probe->stop(id);
             m_targets.erase(iter);
+            rebuildSlots();
             return;
         }
     }
 }
 
-void Io::Heartbeat::online(const std::function<void(Id, bool)> &handler)
+void Io::Heartbeat::setProbe(std::unique_ptr<HeartbeatProbe> probe)
 {
-    m_onlineHandler = handler;
+    m_probe = std::move(probe);
+    if (m_probe)
+    {
+        m_probe->setEvidenceHandler([this](Id id, const TimePoint &now) {
+            this->markAlive(id, now);
+        });
+    }
 }
 ```
 
 **`removeTarget` 不触发离线回调**：目标在执行长任务时不是掉线。
 
-### 分批发送
+### 分槽发送
 
-一万台设备，每拍（1ms）全发一遍肯定不行。要分成很多拍。
+一万个目标、周期 1000 ms、时间轮每拍 1 ms。把一秒切成 1000 个槽，每拍只处理一个槽，每槽约 10 个目标：
+
+```
+slots     = 1000 ms / 1 ms = 1000
+batchSize = ceil(10000 / 1000) = 10
+```
 
 ```cpp
 void Io::Heartbeat::tick(const TimePoint now)
 {
-    if (!m_enabled || m_targets.empty())
+    if (!m_enabled || !m_probe || m_targets.empty())
     {
         return;
     }
 
-    // 槽数 = 一个心跳周期能分多少拍
+    // 槽数 = 一个周期能分多少拍：1000ms / 1ms = 1000
     const auto slots = std::max<std::size_t>(
-        1, static_cast<std::size_t>(m_interval.count()) / 1);
+        1, static_cast<std::size_t>(m_interval.count() / DEFAULT_TICK_INTERVAL.count()));
 
-    // 每拍发多少个
-    const auto batchSize = std::max<std::size_t>(
-        1, (m_targets.size() + slots - 1) / slots);
-
-    // 按 id 哈希分槽，保证同一目标每拍落在同一槽
+    // 当前拍对应哪个槽
     const auto currentSlot = static_cast<std::size_t>(
-        now.time_since_epoch().count() % slots);
+        now.time_since_epoch().count() / DEFAULT_TICK_INTERVAL.count()) % slots;
 
-    std::size_t sent = 0;
-    for (auto &target : m_targets)
+    // 分组里存的是目标下标，取回目标本身，计数才会改到同一份数据上
+    for (const auto index : m_slotGroups[currentSlot])
     {
-        if (sent >= batchSize)
-        {
-            break;
-        }
-
-        const auto slot = std::hash<Id>{}(target.id) % slots;
-        if (slot != currentSlot)
-        {
-            continue;
-        }
-
+        auto &target = m_targets[index];
         if (target.missed >= m_missLimit)
         {
             if (target.online)
@@ -3462,28 +3704,38 @@ void Io::Heartbeat::tick(const TimePoint now)
             continue;
         }
 
+        m_probe->probe(target.id, now);   // 由策略决定怎么探
+        target.lastSendTime = now;
         ++target.missed;
-        ++sent;
     }
 }
 ```
 
-### 为什么要分槽
+**槽分组要预建，不能每拍重算。** 如果每拍都遍历全部目标重新分组，一万目标每秒要遍历一千万次；预建之后每拍只处理当前槽的十来个目标。分组在目标列表变化时重建：
 
-如果按"每拍取前 N 个"，第 10000 个目标要等 10000 拍才轮到一次，前面的目标每拍都轮到——心跳周期完全乱套。
+```cpp
+void Io::Heartbeat::rebuildSlots()
+{
+    m_slotGroups.assign(m_slots, {});
+    for (std::size_t index = 0; index < m_targets.size(); ++index)
+    {
+        m_slotGroups[std::hash<Id>{}(m_targets[index].id) % m_slots].push_back(index);
+    }
+}
+```
 
-分槽保证每个目标按固定节奏被检查。
+**为什么分组里存下标而不是目标副本**：副本会让分组里的漏答计数与目标列表脱节——副本加一，原件没加，漏答永远清不掉，最终所有设备都会被误判掉线。
 
-**为什么按 id 哈希而不是顺序**：顺序分槽会让前一批目标被反复检查、后一批饿死。哈希打散更均匀。
+**为什么要分槽**：如果每拍取前 N 个，第一万个目标要等一万拍才轮到一次，前面的目标每拍都轮到，周期完全乱套。分槽让每个目标按固定节奏被检查，哈希打散让各槽负载均匀。
 
 ### 在线状态的处理
 
-数据正常收发也算在线。实现是让心跳订阅 `IoObserver`：
+业务数据正常收发也算在线。实现是让能力订阅 `IoObserver`：
 
 ```cpp
 /**
  * @file heartbeatobserver.h
- * @brief Declares the observer that feeds the heartbeat liveness state.
+ * @brief Declares the observer that feeds the liveness state.
  */
 
 #ifndef IOCAPACITIES_HEARTBEATOBSERVER_H
@@ -3503,11 +3755,16 @@ namespace Io
 
         explicit HeartbeatObserver(Heartbeat *heartbeat) : m_heartbeat(heartbeat) {}
 
-        void onSent(Id id, std::size_t) override { m_heartbeat->markAlive(id); }
-        void onReceived(Id id, std::size_t) override { m_heartbeat->markAlive(id); }
+        void onSent(Id id, std::size_t) override
+        {
+            m_heartbeat->markAlive(id, std::chrono::steady_clock::now());
+        }
+        void onReceived(Id id, std::size_t) override
+        {
+            m_heartbeat->markAlive(id, std::chrono::steady_clock::now());
+        }
         void onRetried(Id, WireSeq) override {}
         void onTimeout(Id, RequestId) override {}
-        void onBackpressure(Id) override {}
 
     private:
         Heartbeat *m_heartbeat;
@@ -3518,13 +3775,18 @@ namespace Io
 ```
 
 ```cpp
-void Io::Heartbeat::markAlive(Id id)
+void Io::Heartbeat::markAlive(Id id, const TimePoint &now)
 {
     for (auto &target : m_targets)
     {
         if (target.id != id)
         {
             continue;
+        }
+
+        if (now - target.lastSendTime > m_timing.timeout)
+        {
+            return;                 // 超出应答窗口，视为无效
         }
 
         target.missed = 0;
@@ -3541,18 +3803,23 @@ void Io::Heartbeat::markAlive(Id id)
 }
 ```
 
+`lastSendTime` 记录探针发出的时刻。只有落在应答窗口内的证据有效；迟到应答不会把已经判离线的目标误判回在线。
+
 ### 注册
 
 ```cpp
 Heartbeat heartbeat;
 HeartbeatObserver observer(&heartbeat);
+auto probe = std::make_unique<RequestReplyProbe>(&loop);
 
+heartbeat.setProbe(std::move(probe));
 loop.addCapability(&heartbeat);   // 调用方能查得到
 loop.addTask(&heartbeat);         // 核心每拍调它
-loop.addObserver(&observer);      // 数据收发时通知它
+loop.addObserver(&observer);      // 业务数据收发时通知它
 
 heartbeat.enabled(true);
-heartbeat.interval(Duration{30000});
+heartbeat.interval(Duration{1000});   // 超时与直发上限随之推导
+heartbeat.missLimit(3);
 heartbeat.addTarget(1, endpoint);
 heartbeat.online([](Io::Id id, bool isOnline) {
     LOG_INFO("target %llu online:%d", id, isOnline);
@@ -3563,134 +3830,41 @@ heartbeat.online([](Io::Id id, bool isOnline) {
 
 | 场景 | 期望 |
 | --- | --- |
-| 默认关闭 | 无心跳流量 |
-| 某目标连续 5 拍无应答 | 回调离线 |
-| 中途收到应答 | 计数清零，回调在线 |
-| `removeTarget` | 不再发心跳，**不触发离线回调** |
+| 能力未启用 | 无探活流量 |
+| 某目标连续 3 次没有证据 | 回调离线 |
+| 600 ms 应答窗口内收到证据 | `missed` 清零，回调在线 |
+| 窗口外到达的应答 | 视为无效，不改变在线状态 |
+| `removeTarget` | 不再探活，**不触发离线回调** |
+| 业务队列满 | 探活经直发通道发出，照常按节奏进行 |
 
 ### 本章小结
 
-- 心跳是能力 + 周期任务，一个对象注册两次。
-- 分槽保证每个目标按固定节奏被检查。
-- `removeTarget` 只停心跳，不报离线。
+- 在线判定属于上层，核心只提供事件、周期任务、能力注册与直发四块积木。
+- 三个时间参数由 `deriveHeartbeatTiming(interval, missLimit)` 一次推导：默认周期 1000 ms 时超时 600 ms、容忍窗口 3 s、直发上限 2 次/秒。
+- 三种探活形态共用一个证据入口与一个在线出口。
+- 分槽分组预建，每拍只处理当前槽；探活不重传。
 
 ---
-
 ## 第 20 章 限流与统计
 
-### 令牌桶
+### 类别参数表与名额
+
+发送侧的约束由四张类别参数表承载：网络、CAN、串口、USB 各有一份 `CategoryQuota`，保存本类别的在途窗口、单通道在途上限、两个预算类别的保底名额与两个优先队列。
+
+`io/categoryqueues.h`：
 
 ```cpp
 /**
- * @file tokenbucket.h
- * @brief Declares the token bucket rate limiter.
+ * @file categoryqueues.h
+ * @brief Declares the two priority queues of one transport category.
  */
 
-#ifndef IO_TOKENBUCKET_H
-#define IO_TOKENBUCKET_H
+#ifndef IO_CATEGORYQUEUES_H
+#define IO_CATEGORYQUEUES_H
 
+#include <cmath>
 #include <cstddef>
-
-#include "cxx/cxx_def.h"
-#include "io/io_def.h"
-
-namespace Io
-{
-    class TokenBucket
-    {
-    public:
-        TokenBucket(int rate, int burst);
-
-        bool tryAcquire(std::size_t count, TimePoint now);
-        void setRate(int rate);
-
-    private:
-        void refill(TimePoint now);
-
-        int m_rate;
-        int m_burst;
-        double m_tokens;
-        TimePoint m_lastRefill;
-    };
-} // namespace Io
-
-#endif // IO_TOKENBUCKET_H
-```
-
-```cpp
-/**
- * @file tokenbucket.cpp
- * @brief Implements the token bucket rate limiter.
- */
-
-#include "io/tokenbucket.h"
-
-#include <algorithm>
-
-Io::TokenBucket::TokenBucket(int rate, int burst)
-    : m_rate(rate)
-    , m_burst(burst)
-    , m_tokens(static_cast<double>(burst))
-    , m_lastRefill(std::chrono::steady_clock::now())
-{
-}
-
-void Io::TokenBucket::refill(TimePoint now)
-{
-    const auto elapsed = std::chrono::duration<double, std::milli>(
-        now - m_lastRefill).count();
-    if (elapsed <= 0)
-    {
-        return;
-    }
-
-    m_tokens = std::min(static_cast<double>(m_burst),
-                        m_tokens + elapsed * m_rate / 1000.0);
-    m_lastRefill = now;
-}
-
-bool Io::TokenBucket::tryAcquire(std::size_t count, TimePoint now)
-{
-    refill(now);
-
-    if (m_tokens < static_cast<double>(count))
-    {
-        return false;
-    }
-
-    m_tokens -= static_cast<double>(count);
-    return true;
-}
-
-void Io::TokenBucket::setRate(int rate)
-{
-    m_rate = rate;
-}
-```
-
-**三个细节**：
-
-- 令牌数用 `double`。用整数的话，`rate = 100` 时每毫秒补 0.1 个会被截断成 0，桶永远补不满。
-- `min(m_burst, ...)` 保证桶不无限涨。
-- 初始满桶（`m_tokens = burst`），模块刚启动就能立刻发一批。
-
-### 令牌桶归属
-
-每个字节类传输类别持有自己的令牌桶，按该类别的速率与容量补充；核心另有一个心跳桶，速率为活跃数 / 心跳周期。
-
-只发不收的数据不进待发队列，发出时直接消耗所属类别的令牌配额。它与请求-应答共用同一个类别的配额，但请求-应答还额外占用在途窗口，因此批量单向数据不会挤掉正在等待应答的请求。
-
-### 待发队列
-
-```cpp
-/**
- * @file pendingqueue.h
- * @brief Declares the prioritized pending request queue.
- */
-
-#ifndef IO_PENDINGQUEUE_H
-#define IO_PENDINGQUEUE_H
-
+#include <queue>
 #include <vector>
 
 #include "cxx/cxx_def.h"
@@ -3699,114 +3873,380 @@ void Io::TokenBucket::setRate(int rate)
 
 namespace Io
 {
-    class PendingQueue
+    /**
+     * @brief Orders pending requests by business priority, then by deadline.
+     */
+    struct PendingComparator
+    {
+        bool operator()(const RequestContext &left, const RequestContext &right) const
+        {
+            if (left.options.priority != right.options.priority)
+            {
+                return left.options.priority > right.options.priority;
+            }
+            return left.requestDeadline > right.requestDeadline;
+        }
+    };
+
+    class CategoryQueues
     {
     public:
-        PendingQueue(std::size_t layerCount, Duration agingThreshold, Duration urgentMargin);
+        explicit CategoryQueues(std::size_t maxPending, double shortRatio);
 
-        void push(const RequestContext &ctx);
-        bool pop(RequestContext &out, TimePoint now);
-        std::size_t size() const;
+        bool push(const RequestContext &ctx);
+        bool peek(BudgetClass budgetClass, RequestContext &out) const;
+        bool pop(BudgetClass budgetClass, RequestContext &out);
+        std::size_t pending(BudgetClass budgetClass) const;
 
     private:
-        std::size_t pickLayer(TimePoint now) const;
-
-        std::vector<std::vector<RequestContext>> m_layers;
-        Duration m_agingThreshold;
-        Duration m_urgentMargin;
+        std::size_t m_shortCapacity{0};
+        std::size_t m_longCapacity{0};
+        std::priority_queue<RequestContext,
+                            std::vector<RequestContext>,
+                            PendingComparator> m_shortQueue;
+        std::priority_queue<RequestContext,
+                            std::vector<RequestContext>,
+                            PendingComparator> m_longQueue;
     };
 } // namespace Io
 
-#endif // IO_PENDINGQUEUE_H
+#endif // IO_CATEGORYQUEUES_H
 ```
 
-### 选层的逻辑
+两个队列用小顶堆实现，排序键是**业务优先级**与**总预算截止时刻**的组合：业务优先级由调用方指定，数值越小越优先；优先级相同时先截止的先发。
+
+入队时按请求自己的预算类别放进对应的队列，队列满就拒绝新包：
 
 ```cpp
-void Io::PendingQueue::push(const RequestContext &ctx)
+Io::CategoryQueues::CategoryQueues(const std::size_t maxPending, const double shortRatio)
+    : m_maxPending(maxPending)
 {
-    const auto layer = std::min<std::size_t>(
-        static_cast<std::size_t>(std::max(ctx.options.priority, 0)),
-        m_layers.size() - 1);
-
-    auto &bucket = m_layers[layer];
-    // 层内按 requestDeadline 升序插入
-    auto pos = std::upper_bound(bucket.begin(), bucket.end(), ctx,
-        [](const RequestContext &a, const RequestContext &b) {
-            return a.requestDeadline < b.requestDeadline;
-        });
-    bucket.insert(pos, ctx);
+    const auto shortCapacity = static_cast<std::size_t>(
+        std::lround(static_cast<double>(maxPending) * shortRatio));
+    m_shortCapacity = shortCapacity;
+    m_longCapacity = maxPending - shortCapacity;
 }
 
-std::size_t Io::PendingQueue::pickLayer(TimePoint now) const
+bool Io::CategoryQueues::push(const RequestContext &ctx)
 {
-    // 其一：老化提升
-    // 低优先级的等太久了，逐级往上提
-    for (std::size_t layer = m_layers.size(); layer-- > 1;)
+    if (ctx.budgetClass == BudgetClass::Short)
     {
-        if (m_layers[layer].empty())
+        if (m_shortQueue.size() >= m_shortCapacity)
         {
-            continue;
+            return false;                  // 短预算队列满：丢弃新包
         }
-
-        const auto &head = m_layers[layer].front();
-        if (now - head.enqueueTime >= m_agingThreshold)
-        {
-            RequestContext promoted = m_layers[layer].front();
-            m_layers[layer].erase(m_layers[layer].begin());
-            m_layers[layer - 1].push_back(promoted);
-            continue;
-        }
-        break;
+        m_shortQueue.push(ctx);
+        return true;
     }
 
-    // 其二：紧急插队
-    // 快到总预算了，不管什么优先级都先发
-    for (std::size_t layer = m_layers.size(); layer-- > 0;)
+    if (m_longQueue.size() >= m_longCapacity)
     {
-        if (m_layers[layer].empty())
-        {
-            continue;
-        }
-
-        const auto &head = m_layers[layer].front();
-        if (head.requestDeadline - now < m_urgentMargin)
-        {
-            return layer;
-        }
-        break;
+        return false;                      // 长预算队列满：丢弃新包
     }
-
-    // 其三：正常情况，取最高非空层
-    for (std::size_t layer = m_layers.size(); layer-- > 0;)
-    {
-        if (!m_layers[layer].empty())
-        {
-            return layer;
-        }
-    }
-
-    return m_layers.size();
+    m_longQueue.push(ctx);
+    return true;
 }
 
-bool Io::PendingQueue::pop(RequestContext &out, TimePoint now)
+bool Io::CategoryQueues::peek(const BudgetClass budgetClass, RequestContext &out) const
 {
-    const auto layer = pickLayer(now);
-    if (layer >= m_layers.size())
+    const auto &queue = (budgetClass == BudgetClass::Short) ? m_shortQueue : m_longQueue;
+    if (queue.empty())
     {
         return false;
     }
-
-    out = m_layers[layer].front();
-    m_layers[layer].erase(m_layers[layer].begin());
+    out = queue.top();
     return true;
+}
+
+bool Io::CategoryQueues::pop(const BudgetClass budgetClass, RequestContext &out)
+{
+    auto &queue = (budgetClass == BudgetClass::Short) ? m_shortQueue : m_longQueue;
+    if (queue.empty())
+    {
+        return false;
+    }
+    out = queue.top();
+    queue.pop();
+    return true;
+}
+
+std::size_t Io::CategoryQueues::pending(const BudgetClass budgetClass) const
+{
+    return (budgetClass == BudgetClass::Short) ? m_shortQueue.size() : m_longQueue.size();
 }
 ```
 
-三条规则的优先级：紧急插队 > 老化 > 正常优先级。
+`io/categorytable.h`：
 
-紧急插队放最前面，因为它针对的是"马上就超时"的情况——发出去对端还有机会处理（网络延迟、对端处理时间都还有余量），不发就百分之百失败。
+```cpp
+/**
+ * @file categorytable.h
+ * @brief Declares the per-category quota table.
+ */
 
+#ifndef IO_CATEGORYTABLE_H
+#define IO_CATEGORYTABLE_H
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <map>
+#include <utility>
+
+#include "cxx/cxx_def.h"
+#include "io/categoryqueues.h"
+#include "io/io_def.h"
+#include "io/io_types.h"
+#include "io/requestengine.h"
+
+namespace Io
+{
+    struct CategoryQuota
+    {
+        Iid categoryId{};
+        int windowSize{DEFAULT_WINDOW_SIZE};
+        std::size_t singleChannelInflightLimit{DEFAULT_SINGLE_CHANNEL_INFLIGHT_LIMIT};
+        std::size_t shortReserve{0};       // 短预算类保底名额
+        std::size_t longReserve{0};        // 长预算类保底名额
+        std::size_t maxInflightTotal{0};   // 同时在途总量上限
+        CategoryQueues pending{0, DEFAULT_SHORT_REQUEST_RATIO};
+        std::size_t shortInflight{0};
+        std::size_t longInflight{0};
+    };
+
+    class CategoryTable
+    {
+    public:
+        explicit CategoryTable(const IoConfig &config);
+
+        CategoryQuota &quota(const Iid &categoryId);
+        std::map<Iid, CategoryQuota> &quotas() { return m_quotas; }
+
+        std::size_t availableShort(const Iid &categoryId) const;
+        std::size_t availableLong(const Iid &categoryId) const;
+        std::size_t inflightTotal(const Iid &categoryId) const;
+        bool canSend(const Iid &categoryId, Id channelId) const;
+        void onSent(const Iid &categoryId, Id channelId, BudgetClass budgetClass);
+        void onCompleted(const Iid &categoryId, Id channelId, BudgetClass budgetClass);
+
+    private:
+        std::size_t channelInflight(const Iid &categoryId, Id channelId) const;
+        std::size_t maxPendingOf(const Iid &categoryId) const;
+
+        IoConfig m_config;
+        std::map<Iid, CategoryQuota> m_quotas;
+        std::map<std::pair<Iid, Id>, std::size_t> m_channelInflight;
+    };
+} // namespace Io
+
+#endif // IO_CATEGORYTABLE_H
+```
+
+### 名额怎么算
+
+窗口只有一份（默认 10 个名额），但要同时照顾两类请求：控制命令总预算 200 毫秒，固件升级一包的总预算可达 12 秒。两者都占名额，若一视同仁，长任务会把短命令堵在门外。
+
+于是名额按预算类别动态分配：
+
+| 情形 | 短预算类可用 | 长预算类可用 |
+| --- | --- | --- |
+| 对方没有排队需求 | 全部名额（可占满 10 个） | 全部名额（可占满 10 个） |
+| 对方有排队需求 | 保底 4 个 | 保底 6 个 |
+
+```cpp
+std::size_t Io::CategoryTable::availableShort(const Iid &categoryId) const
+{
+    const auto &q = m_quotas.at(categoryId);
+    const auto window{static_cast<std::size_t>(q.windowSize)};
+
+    // 自身保底还剩几个
+    const auto own = q.shortReserve > q.shortInflight
+                         ? q.shortReserve - q.shortInflight
+                         : 0;
+
+    // 长类没排队时，本类可以借用长类的空闲名额
+    const auto borrowedPart = window > q.shortReserve ? window - q.shortReserve : 0;
+    const auto used = q.longInflight + q.pending.pending(BudgetClass::Long);
+    const auto idle = borrowedPart > used ? borrowedPart - used : 0;
+
+    return own + idle;
+}
+
+std::size_t Io::CategoryTable::availableLong(const Iid &categoryId) const
+{
+    const auto &q = m_quotas.at(categoryId);
+
+    // 自身保底还剩几个
+    const auto own = q.longReserve > q.longInflight
+                         ? q.longReserve - q.longInflight
+                         : 0;
+
+    // 短类没排队时，本类可以借用短类的空闲名额
+    const auto used = q.shortInflight + q.pending.pending(BudgetClass::Short);
+    const auto idle = q.shortReserve > used ? q.shortReserve - used : 0;
+
+    return own + idle;
+}
+
+std::size_t Io::CategoryTable::inflightTotal(const Iid &categoryId) const
+{
+    const auto &q = m_quotas.at(categoryId);
+    return q.shortInflight + q.longInflight;
+}
+```
+
+**为什么每一项都要取 `max(0, ...)`**：本类别借用了对方的名额时，在途数可能已经超过自身保底（短类在途 10 个、保底只有 4 个），此时"保底还剩几个"必须是 0，不能算成负数。
+
+`canSend(categoryId, channelId)` 只负责一件事：判断**单个通道**的在途数有没有达到 `singleChannelInflightLimit`。类别整体的窗口由 `availableShort` / `availableLong` 负责，两处各管一件事，不重复判断。
+
+类别第一次被用到时按配置建立参数条目（也可以在初始化阶段按插件声明预先建立，两种时机得到的条目内容相同）：
+
+```cpp
+Io::CategoryQuota &Io::CategoryTable::quota(const Iid &categoryId)
+{
+    auto iter = m_quotas.find(categoryId);
+    if (m_quotas.end() != iter)
+    {
+        return iter->second;                 // 已建好，直接复用
+    }
+
+    const auto window{static_cast<std::size_t>(m_config.windowSize)};
+    const auto shortReserve{static_cast<std::size_t>(
+        std::lround(static_cast<double>(window) * m_config.shortRequestRatio))};
+
+    CategoryQuota q;
+    q.categoryId = categoryId;
+    q.windowSize = m_config.windowSize;
+    q.singleChannelInflightLimit = m_config.singleChannelInflightLimit;
+    q.shortReserve = shortReserve;
+    q.longReserve = window - shortReserve;
+    q.maxInflightTotal = window + shortReserve;
+    q.pending = CategoryQueues{maxPendingOf(categoryId), m_config.shortRequestRatio};
+    return m_quotas.emplace(categoryId, q).first->second;
+}
+```
+
+两个队列的容量在这里按保底比例拆开：类别容量 1024 时短队列 410、长队列 614。
+
+发出与结束分别记两个预算类别的在途数：
+
+```cpp
+void Io::CategoryTable::onSent(const Iid &categoryId, Id channelId, BudgetClass budgetClass)
+{
+    auto &q = quota(categoryId);
+    if (budgetClass == BudgetClass::Short)
+    {
+        ++q.shortInflight;
+    }
+    else
+    {
+        ++q.longInflight;
+    }
+    ++m_channelInflight[std::make_pair(categoryId, channelId)];
+}
+
+void Io::CategoryTable::onCompleted(const Iid &categoryId, Id channelId, BudgetClass budgetClass)
+{
+    auto &q = quota(categoryId);
+    if (budgetClass == BudgetClass::Short)
+    {
+        if (q.shortInflight > 0)
+        {
+            --q.shortInflight;
+        }
+    }
+    else if (q.longInflight > 0)
+    {
+        --q.longInflight;
+    }
+
+    auto key = std::make_pair(categoryId, channelId);
+    auto iter = m_channelInflight.find(key);
+    if (m_channelInflight.end() != iter && iter->second > 0)
+    {
+        --iter->second;
+    }
+}
+```
+
+同时在途的总量不超过 `windowSize + shortReserve = 14`。这样安排的效果是：固件升级占满 10 个名额后，控制命令仍能用短类的 4 个保底名额立即发出；代价是链路上最多多 4 个包，上界有界。
+
+派发时**先长预算队列、后短预算队列**：长任务往往是大批量传输，先发能提高吞吐；短类靠保底名额保证不被拖住。
+
+### 直发通道
+
+只发不收的数据要排队，随业务数据一起派发；探活报文这类低频、不需要确认的报文则要走直发通道：
+
+```cpp
+/**
+ * @brief Sends data without queueing.
+ * @param id 通道编号
+ * @param data 待发送数据
+ * @return 发送结果；超出每通道频率上限时返回过载拒绝
+ */
+virtual Io::Result sendDirect(Id id, const cxx::byte_array &data) = 0;
+```
+
+直发与只发不收的区别只有一条：
+
+| 对比项 | `sendOnly` | `sendDirect` |
+| --- | --- | --- |
+| 是否进待发队列 | 进，排在所属类别队尾 | 不进任何队列 |
+| 是否占在途名额 | 不占 | 不占 |
+| 是否等待应答 | 不等 | 不等 |
+| 排队保护 | 受类别队列容量保护，队列满则丢弃 | 无排队保护 |
+| 与业务数据的关系 | 属于业务流量，同一条队列 | 旁路业务队列，不影响业务排队与发送 |
+| 适用场景 | 业务数据单向投递 | 保活探针、订阅握手等低频报文 |
+
+因为没有排队保护，直发必须低频使用。核心为它加了每通道每秒次数上限，默认 2 次/秒：
+
+```cpp
+struct DirectCounter
+{
+    TimePoint windowStart{};
+    int count{0};
+};
+```
+
+```cpp
+Io::Result Io::RequestEngine::sendDirect(Id id, const cxx::byte_array &data)
+{
+    auto &counter = m_directCounters[id];
+    const auto now = std::chrono::steady_clock::now();
+
+    if (m_config.directSendMaxPerSecond > 0)
+    {
+        if (now - counter.windowStart >= std::chrono::seconds(1))
+        {
+            counter.windowStart = now;
+            counter.count = 0;
+        }
+        if (counter.count >= m_config.directSendMaxPerSecond)
+        {
+            notifyBackpressure(id);
+            return Io::Result{Io::Status::Backpressure};
+        }
+        ++counter.count;
+    }
+
+    auto *transport = transportOf(id);
+    if (nullptr == transport)
+    {
+        return Io::Result{Io::Status::InvalidArgument};
+    }
+
+    auto result = transport->send(data);
+    if (!result)
+    {
+        return result;
+    }
+
+    notifySent(id, data.size());
+    return Io::Result{};
+}
+```
+
+上限的默认值 2 次/秒是"探活基准速率的两倍"：基准每秒一次，留一倍余量给抖动，再高就属于异常流量。它同时是兜底：上层实现出现死循环时，最坏也只有 2 包/秒/通道冲击传输层。
 ### 速率统计
 
 ```cpp
@@ -3835,7 +4275,6 @@ namespace Io
         void onReceived(Id id, std::size_t bytes) override;
         void onRetried(Id id, WireSeq seq) override;
         void onTimeout(Id id, RequestId requestId) override;
-        void onBackpressure(Id id) override;
 
         std::size_t sentPacketsPerSecond() const;
         std::size_t receivedPacketsPerSecond() const;
@@ -3843,7 +4282,6 @@ namespace Io
         std::size_t receivedBytesPerSecond() const;
         std::size_t retryCount() const;
         std::size_t timeoutCount() const;
-        std::size_t backpressureCount() const;
 
     private:
         void rollWindow();
@@ -3854,7 +4292,6 @@ namespace Io
         std::size_t m_receivedBytes{0};
         std::size_t m_retryCount{0};
         std::size_t m_timeoutCount{0};
-        std::size_t m_backpressureCount{0};
 
         std::size_t m_sentPacketsPerSecond{0};
         std::size_t m_receivedPacketsPerSecond{0};
@@ -3908,8 +4345,10 @@ void Io::RateStatistic::rollWindow()
 
 ### 本章小结
 
-- 令牌桶限长期速率、允许短时突发。
-- 待发队列三条规则：紧急插队 > 老化 > 优先级。
+- 类别参数表按类别维护在途窗口、两个优先队列与两个保底名额，满则丢弃新包。
+- 在途窗口只有一份，按预算类别动态分配：对方没需求时可占满 10 个，对方有需求时退回保底池；总量不超过 14 个。
+- 队列按 `(业务优先级, 截止时刻)` 排序，派发时先长预算队列。
+- 直发通道不排队不占名额，受每通道每秒 2 次的上限约束。
 - 速率统计用固定窗口，简单够用。
 
 ---
@@ -4060,7 +4499,7 @@ Filter 是**有状态**的（比如加密要维护会话密钥），所以 `onRe
 
 ### 它要解决什么问题
 
-核心每拍要处理所有到期的事件。一万台设备心跳 + 几百个请求在途，每秒可能上万个定时点。
+核心每拍要处理所有到期的事件。以探活规模为例：10000 个目标、探活周期 1000 ms、每拍 1 ms，用 1000 个槽把目标摊开，每拍只处理 10 个目标；再叠加几百个在途请求，每秒可能上万个定时点。
 
 如果每拍都遍历全部定时点找哪些到期了，开销随规模线性增长，不可接受。
 
@@ -4212,400 +4651,327 @@ if 信.generation != 请求.generation:
 
 ---
 
-## 第 23 章 令牌桶
+## 第 23 章 类别参数表
 
-### 比喻：车站售票
+### 比喻：四种运输线路各有候车区
 
-把发包想成进站乘车：
+把 IO 模块想成一个快递总站，四类线路各有一个候车区：
 
-- **售票机**按固定速度出票（每秒 `r` 张）
-- **票夹**最多装 `B` 张票
-- **进站**必须有一张票，没有就得等
+- **网络线路**跑大货车，候车区能排 1024 件，单件最多 65536 字节（TCP/WebSocket），走 UDP/ICMP 时单件最多 1200 字节；
+- **CAN 线路**跑小三轮，候车区能排 1024 件，经典 CAN 单件最多 8 字节，CAN FD 最多 64 字节；
+- **串口线路**跑摩托车，候车区能排 512 件，单件最多 1024 字节；
+- **USB 线路**跑厢式车，候车区能排 512 件，单件最多 4096 字节。
 
-对应到 IO 模块：
+每个候车区又分成两个队伍：**短件队**和**长件队**。短件是急着走的控制命令，长件是大件的长途运输。候车区满了，新来的包裹直接拒收；单件超过线路限重，连候车区都进不去。
 
-| 车站 | IO 模块 |
-| --- | --- |
-| 售票机每秒出 `r` 张票 | 系统每秒产生 `r` 个令牌 |
-| 一张票 | 一个令牌（一次发包许可） |
-| 票夹装 `B` 张 | 桶容量 `B` |
-| 进站花一张票 | 发一个包消耗一个令牌 |
-| 票夹满了，新票丢掉 | 桶满了，新令牌丢弃 |
-| 没票等售票机 | 桶空了，包等新令牌 |
+### 四类容量与单包上限
 
-**令牌和数据包的关系**：一个令牌对应一个包。发一个包消耗一个令牌，包本身不携带令牌。
+| 类别 | 待发队列容量常量 | 值 | 在途窗口 | 每通道接收缓冲常量 | 值 |
+| --- | --- | --- | --- | --- | --- |
+| 网络 | `DEFAULT_NETWORK_MAX_PENDING` | 1024 | `DEFAULT_WINDOW_SIZE` = 10 | `DEFAULT_NETWORK_RX_BUFFER_BYTES` | 65536 B |
+| CAN | `DEFAULT_CAN_MAX_PENDING` | 1024 | `DEFAULT_WINDOW_SIZE` = 10 | `DEFAULT_CAN_RX_BUFFER_BYTES` | 8192 B |
+| 串口 | `DEFAULT_SERIAL_MAX_PENDING` | 512 | `DEFAULT_WINDOW_SIZE` = 10 | `DEFAULT_SERIAL_RX_BUFFER_BYTES` | 16384 B |
+| USB | `DEFAULT_USB_MAX_PENDING` | 512 | `DEFAULT_WINDOW_SIZE` = 10 | `DEFAULT_USB_RX_BUFFER_BYTES` | 16384 B |
 
-### 为什么这个模型好
+单包上限按传输方式分别限定，与类别并列记录在 `IoConfig` 中：
 
-它同时满足两个看似矛盾的需求：
+| 传输方式 | 常量 | 上限 | 依据 |
+| --- | --- | --- | --- |
+| TCP / WebSocket | `DEFAULT_TCP_MAX_PACKET_BYTES` | 65536 B | 单帧上限，留出协议栈处理余量 |
+| UDP / ICMP | `DEFAULT_UDP_MAX_PACKET_BYTES` | 1200 B | 避开 MTU 1500 分片 |
+| 经典 CAN | `DEFAULT_CAN_CLASSIC_MAX_PACKET_BYTES` | 8 B | CAN 2.0 单帧数据场上限 |
+| CAN FD | `DEFAULT_CAN_FD_MAX_PACKET_BYTES` | 64 B | CAN FD 单帧数据场上限 |
+| 串口 | `DEFAULT_SERIAL_MAX_PACKET_BYTES` | 1024 B | 单次提交上限 |
+| USB | `DEFAULT_USB_MAX_PACKET_BYTES` | 4096 B | 单次提交上限 |
 
-1. **长期平均速率不能超过 `r`**：售票机每秒只出 `r` 张票，你进站再快也快不过出票速度。
-2. **允许短时间突发**：票夹里提前囤了票，可以连续快速进站 `B` 次。
+单通道在途上限统一为 `DEFAULT_SINGLE_CHANNEL_INFLIGHT_LIMIT = DEFAULT_WINDOW_SIZE / 2 = 5`，任何一条通道最多同时占用本类别在途窗口的一半。
 
-**例子**：`r = 100 张/秒`，`B = 20`。
+### 三个决定名额的常量
 
-- 平稳时：每秒进站 100 人。
-- 前 5 秒没人来，票夹囤满 20 张。
-- 突然来 30 人：20 人立刻进站（用囤的票），剩下 10 人按每秒 100 人的速度陆续进站。
+| 常量 | 值 | 含义 |
+| --- | --- | --- |
+| `DEFAULT_LONG_REQUEST_BUDGET` | 2000 ms | 总预算超过这个值的请求算长预算类 |
+| `DEFAULT_SHORT_REQUEST_RATIO` | 0.4 | 短预算类的保底比例 |
+| `DEFAULT_DIRECT_SEND_MAX_PER_SECOND` | 2 | 每通道每秒直发上限，0 表示不限制 |
 
-如果只用一个"每秒最多 100 人"的硬限制，第二种场景就做不到——30 人要等 300 毫秒才能全进去。
+保底名额由比例算出来：`shortReserve = round(10 × 0.4) = 4`，长类保底 `10 - 4 = 6`，同时在途总量上限 `10 + 4 = 14`。
 
-### 补充令牌
-
-```cpp
-void Io::TokenBucket::refill(TimePoint now)
-{
-    const auto elapsed = std::chrono::duration<double, std::milli>(
-        now - m_lastRefill).count();
-    if (elapsed <= 0)
-    {
-        return;
-    }
-
-    m_tokens = std::min(static_cast<double>(m_burst),
-                        m_tokens + elapsed * m_rate / 1000.0);
-    m_lastRefill = now;
-}
-```
-
-三个要点：
-
-- 用**小数**存令牌数。整数的话 `rate = 100` 时每毫秒补 0.1 个会被截断成 0，桶永远补不满。
-- `min(m_burst, ...)` 保证桶不无限涨——囤票也不能超过票夹容量。
-- `m_lastRefill = now` 要更新，否则下次会重复计算同一段时间。
-
-### 初始满桶
-
-```cpp
-m_tokens(static_cast<double>(burst))
-```
-
-新桶是满的，模块刚启动时可以立刻发一批数据。这符合"允许突发"的设计意图。
-
-### 令牌桶归属
-
-每个字节类传输类别持有自己的令牌桶，速率与容量由该类别的资源约束给出，插件可在类别声明中覆盖。心跳使用独立的心跳桶，速率为活跃数 / 心跳周期——假设 10000 个目标、心跳周期 30 秒，每秒约 333 个心跳，心跳被摊平到每秒钟。
-
-### 本章小结
-
-- 令牌 = 发包许可，一个令牌对应一个包。
-- 令牌桶限长期速率、允许短时突发，两个目标同时满足。
-- 补充令牌要用小数，并限制不超过桶容量。
-- 不同业务用不同的桶，互不干扰。
-
----
-
-## 第 24 章 待发调度
-
-### 要平衡的三个目标
-
-1. 高优先级请求应该先发
-2. 低优先级请求不能被饿死
-3. 快超时的请求应该先发
-
-### 四条规则
+### 入口校验与满则丢弃
 
 ```mermaid
 flowchart TD
-    START["要发一个包"] --> R1{"规则四：紧急插队<br/>剩余时间 < urgentMargin ?"}
-    R1 -- 是 --> PICK["发它"]
-    R1 -- 否 --> R2{"规则三：老化<br/>等待超 agingThreshold ?"}
-    R2 -- 是 --> PROMOTE["提升层级后重来"]
-    PROMOTE --> R1
-    R2 -- 否 --> R3{"规则二：层内按截止期"}
-    R3 --> R4{"规则一：取最高非空层队首"}
-    R4 --> PICK
+    A["提交数据"] --> B{"单包 ≤ maxPacketBytes(id) ?"}
+    B -- 否 --> R1["拒绝：InvalidArgument<br/>只发不收静默丢弃"]
+    B -- 是 --> C{"总预算 ≤ 2000 ms ?"}
+    C -- 是 --> D["进入该类别的短预算优先队列"]
+    C -- 否 --> E["进入该类别的长预算优先队列"]
+    D --> F{"该类别该队列未满 ?"}
+    E --> F
+    F -- 否 --> R2["丢弃新包：Backpressure<br/>只发不收静默丢弃"]
+    F -- 是 --> G["按 (业务优先级, 截止时刻) 排序"]
+    G --> H{"本类别当前有名额 ?"}
+    H -- 是 --> I["发出，占用名额"]
+    H -- 否 --> J["留在队列，下一拍再试"]
 ```
 
-### 规则一：分层 + 层内按截止期
+需要发送大于单包上限的业务数据时，由调用方先分片，再按包逐个提交。分片逻辑属于业务协议，不在 IO 核心里。
 
-优先级数字越小越优先。按优先级分成若干层，每层内部按 `requestDeadline` 升序。
+### 探活不占类别参数表
 
-**为什么层内还要按截止期**：同一优先级里，先截止的先发，能多救回几个。
-
-### 规则二：层内按截止期排序
-
-见上。
-
-### 规则三：老化
-
-低优先级层的队首如果等太久了，把它提到上一层。反复提升，直到能被选中。
-
-**为什么要老化**：想象固件升级占满了全部 10 个在途名额，优先级高，单个要传 3 秒。普通控制包优先级低，如果只按优先级排队，它要等固件升级全部结束才轮得上——但它的总预算只有 200 毫秒，早就超时了。
-
-老化让低优先级的包等够 25 毫秒就往上升一层，最终能插进去。
-
-### 规则四：紧急插队
-
-任何层的队首，如果 `requestDeadline - now < urgentMargin`（默认 10 毫秒），无视优先级直接发。
-
-**理由**：它马上就要超时了。发出去对端说不定还能处理一下（网络延迟、对端处理时间都还有余量），不发就百分之百失败。
-
-### 规则之外：入队准入
-
-在请求**进队列**的时候就算一笔账：
-
-```
-预估排队时间 = 当前队列长度 / μ
-其中 μ = 窗口大小 / RTT
-```
-
-如果 `now + 预估排队时间 >= requestDeadline`，说明它排到队也来不及了，直接在入口拒绝，回调 `Backpressure`。
-
-**为什么要在入口拒绝**：让它占着队列位置等超时，不如现在就让业务知道"这条路走不通"。业务可以换个时间重试，或者走别的通道。
-
-### RTT 从哪来
-
-核心在请求发出时记下时刻，收到该请求的应答时算出间隔，作为一次 RTT 采样。核心维护最近若干次采样的滑动平均作为当前 RTT，样本不足时用 `timeout` 作为初始估计。
-
-RTT 只影响排队深度的估算，不影响超时判定。
-
-### 队列容量怎么定
-
-按 Little's Law：队列中的平均请求数 = 到达率 × 平均等待时间。
-
-```
-μ = N / RTT                    排出速率（包/秒）
-D = T × (K + 1)                可接受的排队延迟上限
-maxPending = μ × D
-```
-
-`D` 取总预算：调用方从发起请求开始计时，一个请求最多活 `T × (K + 1)`。排队等待不能超过总预算，否则排到队也来不及。
-
-代入 `N = 10`、`RTT = 50ms`、`T = 50ms`、`K = 3`：
-
-```
-μ          = 10 / 0.05 = 200 包/秒
-D          = 50ms × 4 = 200ms
-maxPending = 200 × 0.2 = 40 包
-```
-
-`DEFAULT_MAX_PENDING` 取 `N × (K + 1)`，与推导结果一致。
-
-### 老化阈值与紧急插队阈值
-
-```
-agingThreshold = T / 2
-urgentMargin   = max(Δ × 10, T / 5)
-```
-
-代入 `T = 50ms`、`Δ = 1ms`：`agingThreshold = 25ms`、`urgentMargin = 10ms`。
-
-- 老化阈值取单次超时的一半：等了半个超时周期还没轮到，确实被饿着了。
-- 紧急插队阈值取 10 毫秒或五分之一个超时，取大者，保证在时钟精度和超时尺度上都看得出来。
-
-### 一个完整场景
-
-固件升级（优先级高、超时 3 秒）占满 10 个在途名额。这时来一个普通控制包（优先级低、`T = 50ms`、`K = 3`、总预算 200 毫秒）：
-
-| 时刻 | 发生什么 | 结果 |
-| --- | --- | --- |
-| 入队时 | 预估排队时间若超过 200ms | 直接回调 `Backpressure` |
-| 入队时 | 预估排队时间够短 | 进入低优先级层 |
-| 等待 25ms | 老化触发 | 提升层级 |
-| 剩余 10ms | 紧急插队触发 | 排到队首 |
-| 排队期间满 200ms | 总预算到期 | 回调超时 |
-
-三条路径都保证业务在 200 毫秒内拿到结果。
+探活报文由上层经直发通道发出，既不接受待发队列容量检查，也不消耗类别在途窗口；应答超时与直发上限由 `Io::deriveHeartbeatTiming(interval, missLimit)` 推导，默认 600 ms 与 2 次/秒。因此即使业务待发队列已经满载，探活仍按自己的节奏运行。
 
 ### 本章小结
 
-- 四条规则：紧急插队、老化、层内截止期、优先级。
-- 老化防饿死，紧急插队抢救快超时的请求。
-- 入队准入让注定失败的请求尽早被拒。
-- 队列容量按 Little's Law 从 `μ` 和总预算推出。
+- 四类传输各有自己的待发队列容量、统一在途窗口 10、单通道在途上限 5，以及每通道独立接收缓冲。
+- 单包上限按传输方式分别限定，在入口校验，超限拒绝；大数据由调用方分片后提交。
+- 请求按总预算分短、长两类，各类一个优先队列；待发队列满时丢弃新包。
+- 探活走直发通道，与类别参数表隔离。
 
 ---
 
-## 第 25 章 接收背压
+## 第 24 章 待发队列与名额
 
-一万台设备同时高速上报，会把核心压垮。这章讲怎么防。
+### 比喻：两个队伍与一张发件窗口
 
-### 问题出在哪
+想象快递站的一个发件窗口：
 
-TCP 本身有背压机制：
+- **候车区**分成短件队与长件队，队里按"取件号"排号；取件号是业务自己给的紧急程度，号小先发，号一样则先到期先发；
+- **在途名额**是已经交给运输线路、还没拿到回执的包裹数，全类别共 10 个名额；
+- **单通道名额**限制同一条线路最多占 5 个名额，防止一条线路把窗口全部占满。
+
+候车区坐满了，新来的包裹**直接拒收**，不会站在门口等。
+
+### 为什么候车区要分两个队
+
+同一个类别里，请求的差别很大：控制命令总预算 200 毫秒，固件升级一包的总预算可达 12 秒。两者都占在途名额，若一视同仁，长任务会把短命令堵在门外。
+
+所以每个类别分成两个预算类别，判定依据是**总预算**：
+
+```
+总预算 = 单次超时 × (总发送次数) = timeout × (maxRetries + 1)
+
+总预算 ≤ DEFAULT_LONG_REQUEST_BUDGET（2000 ms）  → 短预算类
+总预算 >  DEFAULT_LONG_REQUEST_BUDGET（2000 ms）  → 长预算类
+```
+
+### 名额怎么分
+
+窗口只有一份，但两类请求要同时跑得动，于是名额动态分配：
+
+| 情形 | 短预算类可用名额 | 长预算类可用名额 |
+| --- | --- | --- |
+| 对方没有排队需求 | 全部名额（可占满 10 个） | 全部名额（可占满 10 个） |
+| 对方有排队需求 | 保底 4 个 | 保底 6 个 |
+
+对方没需求时，本类可以把对方的空闲名额借过来，窗口不会闲置；对方有需求时，本类退回自己的保底池，互不挤占。
+
+同时在途的总量不超过 `N + R = 14`。这是"固件升级占满 10 个名额后，控制命令仍能立刻发出"的代价：链路上最多多 4 个包，上界有界。
+
+### 一条主线：长件队先派发，短件队有保底
+
+```mermaid
+flowchart TD
+    A["提交请求"] --> B{"单包 ≤ maxPacketBytes(id) ?"}
+    B -- 否 --> R1["InvalidArgument"]
+    B -- 是 --> C{"总预算 ≤ 2000 ms ?"}
+    C -- 是 --> D["入短预算优先队列"]
+    C -- 否 --> E["入长预算优先队列"]
+    D --> F{"本类别有名额 ?"}
+    E --> F
+    F -- 是 --> G["按 (业务优先级, 截止时刻) 出队发送"]
+    F -- 否 --> H["留在队列，下一拍再试"]
+    G --> I["收到应答或超时<br/>归还名额"]
+```
+
+派发时**先长预算队列、后短预算队列**：长任务往往是大批量传输，先发能提高吞吐；短类靠保底名额保证不被拖住。
+
+### 排序键：业务优先级 + 截止时刻
+
+队内顺序由两个键决定：
+
+- **业务优先级**：`RequestOptions::priority`，`int` 类型，**数字越小越优先**，由调用方在提交时指定，默认 `DEFAULT_PRIORITY = 10`。它解决同类请求之间的先后问题，例如紧急指令排在普通查询前面。
+- **总预算截止时刻**：优先级相同时先截止的先发，保证同一优先级内不会有人被无限期推迟。
+
+业务优先级只在**同一预算类别内**比较。跨类的顺序由"长预算队列先派发"决定：控制命令永远走短类的保底名额，不会被大包传输挡住。
+
+### 三道边界
+
+| 边界 | 常量 | 值 | 满时行为 |
+| --- | --- | --- | --- |
+| 单包上限 | `DEFAULT_TCP_MAX_PACKET_BYTES` 等 6 项 | 65536 / 1200 / 8 / 64 / 1024 / 4096 B | 入口校验，超限拒绝；只发不收静默丢弃 |
+| 待发队列 | `DEFAULT_NETWORK_MAX_PENDING` 等 4 项 | 1024 / 1024 / 512 / 512，按比例拆成短长两队 | 丢弃新包，请求回调 `Backpressure`；只发不收静默丢弃 |
+| 在途名额 | `DEFAULT_WINDOW_SIZE` | 10，保底 4 / 6，总量上限 14 | 新包留在队列，等名额释放后发出 |
+
+单通道在途上限 `DEFAULT_SINGLE_CHANNEL_INFLIGHT_LIMIT = DEFAULT_WINDOW_SIZE / 2 = 5`。同一类别的多条通道共用同一份名额，但单条通道最多占 5 个。
+
+### 为什么不做复杂调度
+
+三条规则把最坏情况直接封顶：
+
+- 内存占用有上界：每类待发队列容量固定，不会无限增长；
+- 延迟有上界：请求总预算 `timeout × (maxRetries + 1)` 在入队时就开始计时，排队期间一样到期；
+- 行为可预期：公平性由保底名额、业务优先级与单通道在途上限保证，不需要估算排队时间、不需要采样 RTT，也不需要维护额外的过载状态。
+
+业务层收到 `Backpressure` 后，可以按自己的策略稍后重试、降频或换通道，决策权留在最了解业务的一侧。
+
+### 本章小结
+
+- 每个传输类别两个优先队列，按 `(业务优先级, 截止时刻)` 排序，派发时先长预算队列。
+- 在途窗口只有一份，按预算类别动态分配：短类保底 4、长类保底 6、总量上限 14。
+- 单包上限在入口校验，超限拒绝；队列满时丢弃新包，请求回调 `Backpressure`，只发不收静默丢弃。
+- 业务优先级由调用方指定，数字越小越优先，只在同一预算类别内比较。
+
+---
+## 第 25 章 接收缓冲
+
+一万台设备同时高速上报，接收侧必须有确定的内存上界。这章讲每个通道如何独立限流。
+
+### 比喻：每根线一个收件箱
+
+把每个 `IoTransport` 想成一个收件箱，门口贴着容量标签：网络通道 64 KB、CAN 通道 8 KB、串口 16 KB、USB 16 KB。
+
+- 新包裹来了，收件箱放得下就收进来，解包后交给核心线程；
+- 收件箱满了，**新到达的数据直接丢弃**，并触发一次 `IoFlowControl::onOverload(id)` 通知；
+- 收件箱不会让送信人停工，也不设置"快满了先停、退到某条线再恢复"的开关。
+
+四类传输的规则完全相同，只有容量数值不同。
 
 ```mermaid
 flowchart LR
-    A["发送方"] -->|"数据"| B["内核接收缓冲"]
-    B -->|"应用读取"| C["接收方应用"]
-    A -.->|"接收窗口 = 0<br/>发送方被迫停下"| A
+    A["对端到达数据"] --> B{"本通道 ReceiveBuffer<br/>剩余空间足够 ?"}
+    B -- 是 --> C["append 追加字节"]
+    C --> D["DataFramer::split 解包"]
+    D --> E["consume 消费已解包字节<br/>投递核心任务"]
+    B -- 否 --> F["丢弃新到达数据"]
+    F --> G["IoFlowControl::onOverload(id)"]
 ```
 
-接收方不读，内核缓冲填满，接收窗口归零，发送方发不动了。**这条链路本来能自动保护我们。**
+### ReceiveBuffer 实现
 
-但我们的架构在中间插了一环：
-
-```mermaid
-flowchart LR
-    A["发送方"] --> B["内核接收缓冲"]
-    B --> C["插件线程"]
-    C -->|"post 任务"| D["核心任务队列<br/>无界！"]
-    D --> E["核心线程处理"]
-```
-
-插件线程收到数据就往核心任务队列里投，队列**没有上限**。发送方一直发，插件就一直投，队列就一直涨——**TCP 的背压链路被切断了**。
-
-后果：内存涨到爆，核心线程忙着处理上报，正常请求被饿死。
-
-### 修复：让背压链路接回去
-
-**其一：每个通道一个有界接收队列**
+`io/receivebuffer.h`：
 
 ```cpp
 /**
- * @file receivequeue.h
- * @brief Declares the bounded per-channel receive queue.
+ * @file receivebuffer.h
+ * @brief Declares the bounded per-transport receive buffer.
  */
 
-#ifndef IO_RECEIVEQUEUE_H
-#define IO_RECEIVEQUEUE_H
+#ifndef IO_RECEIVEBUFFER_H
+#define IO_RECEIVEBUFFER_H
 
 #include <cstddef>
-#include <deque>
 
 #include "cxx/cxx_def.h"
+#include "io/io_def.h"
 
 namespace Io
 {
-    class ReceiveQueue
+    class ReceiveBuffer
     {
     public:
-        explicit ReceiveQueue(std::size_t capacity) : m_capacity(capacity) {}
+        explicit ReceiveBuffer(std::size_t capacity) : m_capacity(capacity) {}
 
-        void push(const cxx::byte_array &data);
-        bool pop(cxx::byte_array &data);
-        std::size_t bytes() const { return m_bytes; }
-        bool empty() const { return m_items.empty(); }
+        bool append(const cxx::byte_array &data);
+        std::size_t consume(std::size_t bytes);
+        std::size_t size() const { return m_data.size(); }
+        const cxx::byte_array &data() const { return m_data; }
 
     private:
         std::size_t m_capacity;
-        std::deque<cxx::byte_array> m_items;
-        std::size_t m_bytes{0};
+        cxx::byte_array m_data;
     };
 } // namespace Io
 
-#endif // IO_RECEIVEQUEUE_H
+#endif // IO_RECEIVEBUFFER_H
 ```
 
+`io/receivebuffer.cpp`：
+
 ```cpp
-void Io::ReceiveQueue::push(const cxx::byte_array &data)
-{
-    m_items.push_back(data);
-    m_bytes += data.size();
+/**
+ * @file receivebuffer.cpp
+ * @brief Implements the bounded per-transport receive buffer.
+ */
 
-    if (m_bytes > m_capacity)
-    {
-        // 满了：丢最旧的，留最新的
-        m_bytes -= m_items.front().size();
-        m_items.pop_front();
-    }
-}
+#include "io/receivebuffer.h"
 
-bool Io::ReceiveQueue::pop(cxx::byte_array &data)
+bool Io::ReceiveBuffer::append(const cxx::byte_array &data)
 {
-    if (m_items.empty())
+    if (m_data.size() + data.size() > m_capacity)
     {
-        return false;
+        return false;                  // 满：丢弃新到达数据
     }
-    data = m_items.front();
-    m_bytes -= data.size();
-    m_items.pop_front();
+    m_data += data;
     return true;
 }
+
+std::size_t Io::ReceiveBuffer::consume(std::size_t bytes)
+{
+    const auto consumed = std::min(bytes, m_data.size());
+    if (consumed > 0)
+    {
+        m_data.erase(m_data.begin(), m_data.begin() + consumed);
+    }
+    return consumed;
+}
 ```
 
-**按字节计量，不按包数**：一包可能是 10 字节也可能是 10MB，只有字节数才真实反映内存压力。
+`append` / `consume` / `size` 三个方法就够了。按字节计量，不按包数：一包可能是 10 字节也可能是 10 KB，只有字节数才真实反映内存压力。
 
-**丢最旧留最新**：高频上报多是遥测数据，仪表盘只关心最新值，堆积的历史样本没意义。
+### 过载通知
 
-**其二：高低水位**
-
-```mermaid
-flowchart LR
-    subgraph Q["接收队列（容量 64KB）"]
-        A["0"] --- B["25.6KB<br/>低水位 40%"] --- C["51.2KB<br/>高水位 80%"] --- D["64KB"]
-    end
-```
-
-- 队列字节数 ≥ 高水位 → **暂停这个通道的读取**
-- 队列字节数 ≤ 低水位 → **恢复读取**
-
-两个水位之间留 40% 的间隔。为什么要间隔？因为如果高水位低水位一样，队列在阈值附近时会被反复暂停/恢复，抖动得很厉害。
-
-**其三：暂停读取，把压力传回对端**
-
-核心调 `IoFlowControl::pause(id)`，插件暂停从 socket 读数据：
+`IoFlowControl` 只有一个方法：
 
 ```cpp
-void LibhvPlugin::LibhvTransport::pause(Io::Id)
+class IoFlowControl
 {
-    // 停止从 socket 读取
-    m_client.stopRead();
-}
+public:
+    DELETE_CLASS_DEFAULT_OPERATION_V(IoFlowControl);
 
-void LibhvPlugin::LibhvTransport::resume(Io::Id)
-{
-    m_client.startRead();
-}
+    virtual void onOverload(Id id) = 0;
+};
 ```
 
-一旦不读了，内核接收缓冲填满 → TCP 接收窗口归零 → **发送方被迫变慢**。
+每个 `IoTransport` 持有自己的 `ReceiveBuffer`；`notifyData` 在 `append` 返回 `false` 时丢弃新数据并调用 `onOverload(id)`（见第 12 章 `BaseTransport::notifyData`）。业务可以实现这个钩子来记日志、统计丢包或调整上报频率：
 
-这就是最妙的地方：**核心不需要自己实现限速，TCP 的流量控制已经在做这件事了**，核心只是把链条接回去。
+```cpp
+void App::OverloadHandler::onOverload(Io::Id id)
+{
+    LOG_WARN("receive buffer full. id:%llu", id);
+    ++m_overloadCount[id];
+}
+```
 
 ```mermaid
 sequenceDiagram
     participant D as 对端
-    participant K as 内核缓冲
-    participant P as 插件
-    participant C as 核心
+    participant T as IoTransport
+    participant R as ReceiveBuffer
+    participant F as IoFlowControl
 
-    C->>P: pause(id)
-    Note over P: 停止读取
-    D->>K: 继续发
-    Note over K: 缓冲填满
-    Note over D: 接收窗口 = 0<br/>被迫减速
-    C->>P: resume(id)
-    Note over P: 恢复读取
+    D->>T: 到达数据
+    T->>R: append(data)
+    R-->>T: false（容量不足）
+    T->>F: onOverload(id)
+    Note over T: 丢弃新到达数据
 ```
 
-**其四：批量投递**
+### 每通道容量
 
-插件原来是一个包投一个任务，改成攒一批投一个：
+| 类别 | 常量 | 值 |
+| --- | --- | --- |
+| 网络 | `DEFAULT_NETWORK_RX_BUFFER_BYTES` | 65536 B |
+| CAN | `DEFAULT_CAN_RX_BUFFER_BYTES` | 8192 B |
+| USB | `DEFAULT_USB_RX_BUFFER_BYTES` | 16384 B |
+| 串口 | `DEFAULT_SERIAL_RX_BUFFER_BYTES` | 16384 B |
 
-```cpp
-void Io::IoLoopImpl::onData(Io::Id id, const cxx::byte_array &data)
-{
-    auto &queue = m_receiveQueues[id];
-    queue.push(data);
-
-    if (queue.bytes() >= m_highWatermarkBytes)
-    {
-        m_flowControl->pause(id);
-    }
-
-    if (!m_dispatchScheduled[id])
-    {
-        m_dispatchScheduled[id] = true;
-        post([this, id]() { this->drainReceiveQueue(id); });
-    }
-}
-```
-
-任务数从"包数"降到"批数"，调度开销大幅下降。
-
-### 临时停用
-
-这两项机制默认生效，调试时如果想临时停掉，注释掉核心里的启动调用行即可。
-
-设计时让每项机制只有一处启动点，注释那一行就完整停用，不会留下半启用状态。
+容量全部来自 `IoConfig`，每个 `IoTransport` 独立持有一份，通道之间不共享、不互相覆盖。一个通道过载只影响它自己，其它通道继续正常收发。
 
 ### 本章小结
 
-- 无界队列会切断 TCP 的背压链路。
-- 修复：每通道有界队列 + 高低水位 + 暂停恢复 + 批量投递。
-- 暂停读取后，压力沿 TCP 传回对端，核心不用自己限速。
+- 每个 `IoTransport` 拥有独立的 `ReceiveBuffer`，按字节计量，容量由 `IoConfig` 给出。
+- 缓冲满时丢弃新到达数据，并触发 `IoFlowControl::onOverload(id)`。
+- 四类传输规则一致，没有多档阈值，也没有读取开关；通道之间互不影响。
 
 ---
 
@@ -4630,8 +4996,8 @@ flowchart LR
     DEV --> ID2["Io::Id = 2<br/>数据通道"]
     ID1 --> T1["IoTransport 实例 1<br/>长连接"]
     ID2 --> T2["IoTransport 实例 2<br/>短连接"]
-    T1 --> L1["独立接收缓冲<br/>独立背压"]
-    T2 --> L2["独立接收缓冲<br/>独立背压"]
+    T1 --> L1["独立接收缓冲<br/>独立过载通知"]
+    T2 --> L2["独立接收缓冲<br/>独立过载通知"]
 ```
 
 设备对象与 `Io::Id` 的归属关系由**业务层**维护。IO 核心只认识 `Io::Id`，不认识设备对象——这是行业无关原则的要求：核心只处理字节，不认识任何上层对象。
@@ -4640,16 +5006,16 @@ flowchart LR
 
 | 类别 | 内容 |
 | --- | --- |
-| 按 `Io::Id` 独立持有 | `IoTransport` 实例、接收缓冲与接收队列、背压暂停/恢复 |
-| 按传输类别组织 | 在途窗口与待发队列、速率配额；同类别共享，不同类别独立 |
-| 全局一套，按 `Io::Id` / `Io::WireSeq` 区分归属 | 时间轮、序号映射表、超时与重传、速率统计、心跳目标列表 |
+| 按 `Io::Id` 独立持有 | `IoTransport` 实例、独立接收缓冲与单包上限、过载通知 |
+| 按传输类别组织 | 在途窗口与两个优先队列；同类别共享，不同类别独立 |
+| 全局一套，按 `Io::Id` / `Io::WireSeq` 区分归属 | 时间轮、序号映射表、超时与重传、速率统计 |
 
-用快递站类比：每个通道有自己的收件箱（接收缓冲）和门禁开关（背压）；每类线路有自己的候车区（类别待发队列），同类线路共享一个候车区，不同类线路各有各的；全站共用一张总登记表（序号映射表），按快递单号（`Io::WireSeq`）找到对应订单。传输类别的完整设计见第 27 章。
+用快递站类比：每个通道有自己的收件箱（接收缓冲）和限重标签（单包上限）；每类线路有自己的候车区（类别待发队列），同类线路共享一个候车区，不同类线路各有各的；全站共用一张总登记表（序号映射表），按快递单号（`Io::WireSeq`）找到对应订单。传输类别的完整设计见第 27 章。
 
 所以两条通道不会串线，靠的是三条规则：
 
 1. 发送时按请求上下文的 `id` 取对应的 `IoTransport`；
-2. 接收时按 `id` 入对应的接收队列；
+2. 接收时按 `id` 进入对应的接收缓冲；
 3. 全局唯一的 `Io::WireSeq` 保证应答匹配回正确请求。
 
 核心不需要为"一个设备多通道"增加任何特殊机制。
@@ -4715,13 +5081,13 @@ loop.close(dataId);
 idToDevice.erase(dataId);
 ```
 
-关闭一个通道只清除它的 `IoTransport`、接收缓冲与背压状态，其它通道照常工作。
+关闭一个通道只清除它的 `IoTransport` 与独立接收缓冲，其它通道照常工作。
 
 ### 本章小结
 
 - 一个 `Io::Id` 对应一个 `IoTransport`；一个设备可持有多个 `Io::Id`，分别用于长连接与短连接。
 - `Io::Id → 设备对象` 的归属由业务层维护，核心不认识设备对象。
-- 按 `Io::Id` 独立的是通道实例、接收缓冲与背压；发送配额按传输类别组织，见第 27 章。
+- 按 `Io::Id` 独立的是通道实例、接收缓冲与单包上限；发送侧的待发队列与在途窗口按传输类别组织，见第 27 章。
 - 推送回调携带 `Io::Id`，业务层据此定位设备对象。
 
 ---
@@ -4737,95 +5103,75 @@ idToDevice.erase(dataId);
 两个要求必须同时满足：
 
 1. **各类 IO 互不影响**；
-2. **共性代码复用**——无论什么传输，超时、重传、调度、限流的规则完全一致。
+2. **共性代码复用**——无论什么传输，超时、重传、队列的入队与派发规则完全一致。
 
 ### 分组依据：资源上是否互相影响
 
 先看串口。两条串口线是两条独立物理链路，各自的波特率决定容量，一方抢不到另一方的带宽。但它们在主机里并不是各自独立的：两条串口由同一个核心线程串行处理，共享 CPU、中断处理与内核缓冲区。串口 A 灌数据确实会推迟串口 B 的处理。
 
-同样的道理在 CAN 上：一条 CAN 总线上的多个节点共享这条总线，按 ID 优先级做帧级仲裁，谁也不能独占。
+同样的道理在 CAN 上：一条 CAN 总线上的多个节点共享这条总线，按帧级仲裁，谁也不能独占。
 
-所以判断标准只有一条：**这一组传输方式之间，资源上是否互相影响**。互相影响的应当共享一套配额，好让任何一方都吃不掉全部资源。
+所以判断标准只有一条：**这一组传输方式之间，资源上是否互相影响**。互相影响的归为同一类别，共享一套待发队列与在途窗口，任何一方都吃不掉全部名额。
 
 按这个标准划分传输类别：
 
-| 传输类别 | 成员 | 为什么归在一起 |
+| 类别标签 | 成员 | 为什么归在一起 |
 | --- | --- | --- |
-| 网络类 | TCP、UDP、WebSocket、ICMP | 都走网卡，共享出口带宽与主机资源 |
-| CAN 类 | 所有 CAN 通道 | 同一总线上的节点共享带宽并参与仲裁 |
-| 串口类 | 所有串口通道 | 共享核心线程与主机资源 |
-| USB 类 | 所有 USB 通道 | 共享 USB 控制器带宽与主机资源 |
+| `NETWORK_CATEGORY_TAG` | TCP、UDP、WebSocket、ICMP | 都走网卡，共享出口带宽与主机资源 |
+| `CAN_CATEGORY_TAG` | 所有 CAN 通道 | 同一总线上的节点共享带宽并参与仲裁 |
+| `SERIAL_CATEGORY_TAG` | 所有串口通道 | 共享核心线程与主机资源 |
+| `USB_CATEGORY_TAG` | 所有 USB 通道 | 共享 USB 控制器带宽与主机资源 |
 
-**类别之间不共享配额**。串口 115200 波特率最多 11.5 KB/s，网卡是 Gbps 量级，两者不共享任何带宽或缓冲；若放进同一个配额池，网卡满速会瞬间耗尽全部令牌，串口的请求再也发不出去——把"轻微影响"放大成了"完全阻塞"。而且这个方向的影响是不对称的：网卡满速会拖慢串口，串口满速对网卡几乎没有影响。
+类别之间不共享待发队列与在途窗口。串口 115200 波特率最多 11.5 KB/s，网卡是 Gbps 量级，两者不共享任何队列或缓冲；若放进同一个待发队列，网络流量一多就会把串口的新包全部挤掉。而且这个方向的影响是不对称的：网卡满速会拖慢串口，串口满速对网卡几乎没有影响。
 
 跨类别的影响由**核心线程的公平调度**承担：核心每拍按类别轮流取待发队列，任何单一类别都无法独占线程。
 
-### 类别的计量方式：继承表达差异
+### 类别参数表：四类容量一目了然
 
-不同类别的资源计量单位不同：网络类按字节，CAN、串口、USB 按帧。这个差异用继承表达，比用一个结构体加一堆开关清晰得多。
+核心用 `CategoryTable` 管理四类 `CategoryQuota`（代码见第 20 章），每类记录：在途窗口、单通道在途上限、两个预算类别的保底名额、总量上限、两个优先队列，以及两个预算类别各自的在途计数。四类传输的规则完全一致，差别只在参数值。
+
+| 类别 | 待发队列容量 | 在途窗口 | 单通道在途上限 | 每通道接收缓冲 |
+| --- | --- | --- | --- | --- |
+| 网络 | `DEFAULT_NETWORK_MAX_PENDING` = 1024 | `DEFAULT_WINDOW_SIZE` = 10 | 5 | `DEFAULT_NETWORK_RX_BUFFER_BYTES` = 65536 B |
+| CAN | `DEFAULT_CAN_MAX_PENDING` = 1024 | `DEFAULT_WINDOW_SIZE` = 10 | 5 | `DEFAULT_CAN_RX_BUFFER_BYTES` = 8192 B |
+| 串口 | `DEFAULT_SERIAL_MAX_PENDING` = 512 | `DEFAULT_WINDOW_SIZE` = 10 | 5 | `DEFAULT_SERIAL_RX_BUFFER_BYTES` = 16384 B |
+| USB | `DEFAULT_USB_MAX_PENDING` = 512 | `DEFAULT_WINDOW_SIZE` = 10 | 5 | `DEFAULT_USB_RX_BUFFER_BYTES` = 16384 B |
+
+单包上限按传输方式分别限定，在入口校验，超限直接拒绝：
+
+| 传输方式 | 上限常量 | 值 |
+| --- | --- | --- |
+| TCP / WebSocket | `DEFAULT_TCP_MAX_PACKET_BYTES` | 65536 B |
+| UDP / ICMP | `DEFAULT_UDP_MAX_PACKET_BYTES` | 1200 B |
+| 经典 CAN | `DEFAULT_CAN_CLASSIC_MAX_PACKET_BYTES` | 8 B |
+| CAN FD | `DEFAULT_CAN_FD_MAX_PACKET_BYTES` | 64 B |
+| 串口 | `DEFAULT_SERIAL_MAX_PACKET_BYTES` | 1024 B |
+| USB | `DEFAULT_USB_MAX_PACKET_BYTES` | 4096 B |
+
+所有常量都在 `io_def.h` 定义、在 `IoConfig` 中暴露，按实际链路调整即可，核心实现一行不改。
 
 ```mermaid
-classDiagram
-    class TrafficDomain {
-        <<abstract>>
-        +id() const Iid
-        +kind() const DomainKind
-        +costOf(data) size_t
-        +tryAcquire(size, now) bool
-        +onSent(size, now) void
-        +onCompleted(size, now) void
-        +onReceive(data, now) void
-        #m_id Iid
-        #m_windowSize int
-        #m_inflight size_t
-        #m_maxPending size_t
-        #m_pendingCount size_t
-        #m_resumePending size_t
-        #m_overloaded bool
-    }
-    class ByteStreamDomain {
-        -m_bucket TokenBucket
-        -m_maxPendingBytes size_t
-        -m_rxBytes size_t
-        -m_pacingInterval Duration
-    }
-    class FrameDomain {
-        -m_frameInterval Duration
-        -m_preserveOrder bool
-        -m_maxBufferedFrames size_t
-    }
-    TrafficDomain <|-- ByteStreamDomain
-    TrafficDomain <|-- FrameDomain
+flowchart TB
+    subgraph CORE["核心：CategoryTable"]
+        Q1["网络类<br/>短 410 / 长 614<br/>窗口 10 / 保底 4+6"]
+        Q2["CAN 类<br/>短 410 / 长 614<br/>窗口 10 / 保底 4+6"]
+        Q3["串口类<br/>短 205 / 长 307<br/>窗口 10 / 保底 4+6"]
+        Q4["USB 类<br/>短 205 / 长 307<br/>窗口 10 / 保底 4+6"]
+    end
+    subgraph UP["上层：在线状态能力"]
+        H["直发通道探活<br/>1000 槽 / 每拍 10 个"]
+    end
+    Q1 --> T1["TCP / UDP / WebSocket / ICMP"]
+    Q2 --> T2["经典 CAN / CAN FD"]
+    Q3 --> T3["串口"]
+    Q4 --> T4["USB"]
+    H -.->|"不进业务队列"| T1
+    H -.->|"不进业务队列"| T2
 ```
 
-**基类只放所有类别都有的东西**：类别标识、在途窗口、待发队列。待发字节上限、令牌桶、帧间隔这些只在对应子类里出现，基类和其他子类完全看不到。
+### 插件声明类别与单包上限
 
-| 子类 | 计量单位 | 特有成员 | 资源约束 |
-| --- | --- | --- | --- |
-| `ByteStreamDomain` | 字节 | 字节令牌桶、待发字节上限、pacing 间隔 | 配合通道的字节水位暂停读取，靠 TCP 接收窗口把压力回传给对端 |
-| `FrameDomain` | 帧 | 帧间隔、保帧序、帧数缓冲上限 | 不用字节水位，不采用暂停读取策略 |
-
-`kind()` 返回计量方式的标签，用于注册时校验同一类别标识的一致性：
-
-```cpp
-enum class DomainKind : uint8_t { Byte, Frame };
-```
-
-**为什么不做一个大而全的结构体，靠填不同值区分**：那相当于用数据值模拟类型，基类会塞满只有部分子类用得上的字段，每加一种类别都要往里加字段。继承让每个类的成员都是它真正需要的，新增类别不改既有类。
-
-### 帧域为什么不暂停读取
-
-网络类的背压链路是：通道的接收队列到高水位 → 暂停读取 → 内核接收缓冲填满 → TCP 接收窗口归零 → 对端减速。
-
-按帧收发的类别没有这条链路。串口的对端并不知道宿主是否在读取，暂停读取只会丢数据；CAN 总线上的节点也不会因为某个接收方不读而自动减速。
-
-因此按帧收发的类别，其接收约束由所属资源约束域的帧数缓冲上限承担：缓冲放不下就丢弃最旧的帧，再用帧间隔 pacing 与保帧序控制节奏。具体硬件缓冲的暂停与恢复，由插件的 `IoFlowControl` 钩子实现。
-
-注意接收侧的两层职责是分开的：**通道**负责接收队列与字节水位（网络类），**资源约束域**负责帧数缓冲上限（按帧收发的类别）。
-
-### 类别由插件声明，实例由核心创建
-
-插件在 `IoTransportSet` 上声明两件事：每个通道属于哪个类别（`categoryOf(id)`），以及每一类需要什么资源（`domainSpecs()`）。
+插件在 `IoTransportSet` 上声明每个通道属于哪个类别（`categoryOf(id)`），以及该通道的单包上限（`maxPacketBytes(id)`）：
 
 ```cpp
 class IoTransportSet
@@ -4835,44 +5181,24 @@ public:
 
     virtual IoTransport *transport(Id id) = 0;
     virtual Iid categoryOf(Id id) const = 0;
-    virtual const std::vector<const DomainSpec *> &domainSpecs() const = 0;
+    virtual std::size_t maxPacketBytes(Id id) const = 0;
 };
 ```
 
-插件声明的是**需求**（`DomainSpec`），不是成品实例。核心据需求创建资源约束实例：插件没写的参数用 `IoConfig` 里的类别资源默认参数补齐。这样参数集中可配，插件也不必重复实现配额逻辑。
+类别标识用 `Iid` 表示，由 `Io::makeCategoryId(tag)` 构造，核心只按它查 `CategoryTable`；多个插件返回同一类别标识时，同类别通道自动共享一套待发队列与在途窗口。单包上限则按具体传输方式给出，同一个网络类别里的 TCP 通道与 UDP 通道可以有不同的上限。
+
+### 类别内公平与探活隔离
+
+同类别通道共享一套队列与窗口，靠两条规则保证不互相饿死：
+
+**规则一：按预算类别分配名额**。短预算类保底 4 个、长预算类保底 6 个；对方没有排队需求时可占满整个窗口，对方有需求时退回自己的保底池；总量不超过 14 个。
+
+**规则二：单通道在途上限**。单条通道最多占 `DEFAULT_SINGLE_CHANNEL_INFLIGHT_LIMIT = 5` 个在途名额（窗口 10 的一半），防止一条通道独占整类窗口：
 
 ```cpp
-for (auto *set : m_transportSets)
+if (!m_categories.canSend(categoryId, ctx.id))
 {
-    for (auto *spec : set->domainSpecs())
-    {
-        auto found = m_domains.find(spec->m_categoryId);
-        if (m_domains.end() == found)
-        {
-            m_domains[spec->m_categoryId] = createDomain(spec, m_config);   // 首次创建
-        }
-        // 已存在则复用，同类别通道共享这套配额
-    }
-}
-```
-
-类别标识用 `Iid` 表示，核心不解释它的含义，只维护"类别标识 → 资源约束实例"的映射。多个插件声明同一类别标识时，核心复用先创建的实例，于是同类别通道自然共享一套配额。
-
-注册时还要校验：同一类别标识的计量方式必须一致，字节类与帧类不能共用一个实例，否则返回 `InvalidArgument`。
-
-### 共享但不混淆：两条规则
-
-同类别通道共享一套配额，靠两条规则保证不互相饿死：
-
-**规则一：待发队列按优先级分层**。类别队列内部按优先级分层，层内按截止期排序。紧急小命令优先于同类别的大批量报文出队。
-
-**规则二：单通道在途上限**。防止一个通道占满整类配额：
-
-```cpp
-ctx = domain->pending.pop(now);
-if (该 ctx 所属通道的在途数 >= 单通道在途上限)
-{
-    domain->pending.push(ctx);     // 退回类别队列，下一拍再取
+    // 名额不足时不取出，留在堆里，下一拍再试
     continue;
 }
 ```
@@ -4880,72 +5206,60 @@ if (该 ctx 所属通道的在途数 >= 单通道在途上限)
 派发时按类别轮流取队列，任一类别都无法独占核心线程：
 
 ```cpp
-for (auto &[categoryId, queue] : m_pending)
+for (auto &[categoryId, quota] : m_categories.quotas())
 {
-    TrafficDomain *domain = m_domains[categoryId];
-    RequestContext ctx;
-    if (!queue.pop(ctx, now))
+    // 先长预算队列，后短预算队列
+    for (const auto budgetClass : {BudgetClass::Long, BudgetClass::Short})
     {
-        continue;
-    }
-    domain->onDequeued();
+        const auto available = (budgetClass == BudgetClass::Long)
+                                   ? m_categories.availableLong(categoryId)
+                                   : m_categories.availableShort(categoryId);
 
-    const std::size_t cost = domain->costOf(payload);
-    if (!domain->tryAcquire(cost, now))
-    {
-        queue.push(ctx);              // 所属类别配额不足，退回本类别队列
-        domain->onEnqueued();
-        continue;
-    }
+        for (std::size_t i = 0; i < available; ++i)
+        {
+            RequestContext ctx;
+            if (!quota.pending.peek(budgetClass, ctx))
+            {
+                break;
+            }
 
-    transportOf(ctx.id)->send(payload);
-    domain->onSent(cost, now);
+            if (!m_categories.canSend(categoryId, ctx.id))
+            {
+                break;                    // 名额不足时不取出，下一拍再试
+            }
+
+            quota.pending.pop(budgetClass, ctx);
+            // 编码、过滤、发送；发送成功后 m_categories.onSent(categoryId, ctx.id, ctx.budgetClass)
+
+            // 同时在途总量上限
+            if (m_categories.inflightTotal(categoryId) >=
+                m_categories.quota(categoryId).maxInflightTotal)
+            {
+                break;
+            }
+        }
+    }
 }
 ```
 
-`costOf` 是虚方法：字节流域返回数据字节数，帧域恒返回 1。`tryAcquire` 由子类实现，字节流域判窗口、令牌桶与 pacing，帧域判窗口与帧间隔。
+队列满时新包直接丢弃，请求回调 `Backpressure`、只发不收静默丢弃，没有额外的过载状态与恢复判断。
 
-### 队列满了之后的滞回
-
-类别待发队列有上限，达到上限就拒绝新请求。但如果只按上限拒绝，队列长度在上限附近来回摆动时，会出现"接受、拒绝、接受、拒绝"的反复抖动。
-
-解决办法是滞回：队列达到上限时进入**过载态**，此后的请求一律拒绝，直到队列回落到**恢复水位**以下才重新接受。恢复水位取上限的一半。
-
-```cpp
-if (domain->pendingCount >= domain->maxPending)
-{
-    domain->m_overloaded = true;             // 进入过载态
-    return 拒绝（Backpressure）;
-}
-if (domain->m_overloaded)
-{
-    if (domain->pendingCount > domain->m_resumePending)
-    {
-        return 拒绝（Backpressure）;         // 还没回落到恢复水位
-    }
-    domain->m_overloaded = false;            // 退出过载态
-}
-```
-
-注意这个判定在**入队**时做，而队列长度在**出队**时自然下降，两者配合形成完整的疏通过程。
+探活完全隔离于这套类别参数表：探活报文由上层经直发通道发出，不进业务待发队列、不占业务在途窗口，不重传；应答超时、离线容忍窗口与直发上限由 `deriveHeartbeatTiming(interval, missLimit)` 一次推导（默认 600 ms、3 s、2 次/秒）。
 
 ### 新增一种传输方式要做什么
 
-以 USB 为例，插件声明一个帧类别的资源需求：
+以 USB 为例，插件在创建通道时声明类别与单包上限，接收缓冲容量由 `IoConfig` 的 `DEFAULT_USB_RX_BUFFER_BYTES` 统一给出：
 
 ```cpp
-auto *usbSpec = new FrameDomainSpec();
-usbSpec->m_categoryId = USB_CATEGORY_ID;
-usbSpec->m_windowSize = 8;             // 不写则采用配置的默认值
-usbSpec->m_maxPending = 64;
-usbSpec->m_frameInterval = Duration{2};
-usbSpec->m_preserveOrder = true;
-usbSpec->m_maxBufferedFrames = 64;
-
-addDomainSpec(usbSpec);
+Io::IoTransport *UsbPlugin::UsbTransportSet::createTransport(Io::Id id)
+{
+    addCategory(id, Io::makeCategoryId(Io::USB_CATEGORY_TAG));
+    addPacketLimit(id, Io::DEFAULT_USB_MAX_PACKET_BYTES);
+    return new(std::nothrow) UsbTransport();
+}
 ```
 
-核心一行不改。这就是"核心不认识通信技术"的具体落地：技术差异全部封闭在插件的类别声明与传输实现里。
+核心一行不改。这就是"核心不认识通信技术"的具体落地：技术差异全部封闭在插件的类别声明、单包上限与传输实现里。
 
 ### 多网卡、多串口这类问题模块不操心
 
@@ -4953,21 +5267,20 @@ addDomainSpec(usbSpec);
 
 答案是**模块不需要知道**。出口由操作系统的路由表按目的地址决定，应用无法可靠预知——多路径哈希会把同一个连接的包分散到不同出口，链路聚合与故障转移也会让出口在运行时改变。
 
-因此模块不识别网卡、不推断出口，也不要求调用方声明分组。物理网卡与物理总线的带宽分配由操作系统按设备整形承担；模块负责的是类别之间的逻辑隔离与类别内部的公平分配——某一类别的高流量不会耗尽另一类别的配额。
+因此模块不识别网卡、不推断出口，也不要求调用方声明分组。物理网卡与物理总线的带宽分配由操作系统按设备整形承担；模块负责的是类别之间的逻辑隔离与类别内部的公平分配——某一类别的高流量不会耗尽另一类别的队列与在途名额。
 
 ### 一个通信库插件如何支持多种传输
 
-一个插件封装的是**一个通信库**，不是一种协议。例如基于 libhv 的插件，其 `IoTransportSet` 能创建 `TcpIoTransport`、`UdpIoTransport`、`WebSocketTransport`，都声明为网络类；基于 Asio 的插件能创建 TCP、UDP、ICMP、串口的传输对象，其中串口声明为串口类，其余声明为网络类。
+一个插件封装的是**一个通信库**，不是一种协议。例如基于 libhv 的插件，其 `IoTransportSet` 能创建 `TcpIoTransport`、`UdpIoTransport`、`WebSocketTransport`，都声明为网络类，但分别按 TCP 与 UDP 声明单包上限；基于 Asio 的插件能创建 TCP、UDP、ICMP、串口的传输对象，其中串口声明为串口类，其余声明为网络类。
 
-业务层使用某种传输时，分配一个 `Io::Id`、传入对应的 `Endpoint` 子类，由所属插件的 `IoTransportSet` 创建传输对象。`request`、`sendOnly` 的调用方式与传输类型无关。
+业务层使用某种传输时，分配一个 `Io::Id`、传入对应的 `Endpoint` 子类，由所属插件的 `IoTransportSet` 创建传输对象。`request`、`sendOnly`、`sendDirect` 的调用方式与传输类型无关。
 
 ### 本章小结
 
-- 传输类别按"资源上是否互相影响"划分；同类别共享一套配额，不同类别配额独立。
-- 计量方式的差异用继承表达：基类 `TrafficDomain` 只放共有成员，`ByteStreamDomain` 按字节，`FrameDomain` 按帧。
-- 类别由插件声明需求（`DomainSpec`），核心按 `IoConfig` 默认参数创建实例；新增传输方式不改核心代码。
-- 同类别内靠优先级分层与单通道在途上限保证公平；队列满后进入过载态，需回落到恢复水位才重新接收。
-- 网络类可用暂停读取把压力回传给对端；按帧收发的类别没有这条链路，不采用暂停读取策略。
+- 传输类别按"资源上是否互相影响"划分；同类别共享一套在途窗口与两个优先队列，不同类别独立。
+- 四类容量与单包上限全部定义在 `io_def.h` 的 `DEFAULT_*` 常量并出现在 `IoConfig` 中。
+- 类别内靠保底名额、业务优先级与单通道在途上限 5 保证公平；队列满即丢弃新包。
+- 探活走直发通道，与类别参数表完全隔离。
 - 跨类别的相互影响由核心线程的公平调度承担；物理网卡与总线的带宽分配由操作系统承担。
 
 ---
@@ -5000,17 +5313,17 @@ addDomainSpec(usbSpec);
 
 那个回调在通信库的线程上跑。直接改核心状态就是多线程并发修改。正确做法是拷贝数据 + 投递任务，让核心线程处理。
 
-### Q7：心跳默认关闭，会不会有问题？
+### Q7：在线状态能力默认关闭，会不会有问题？
 
-默认关闭是安全的：调用方要显式开启才开始心跳。没有目标就没有心跳，不会有意外流量。
+默认关闭是安全的：调用方要显式开启才开始探活。没有目标就没有探活，不会有意外流量。
 
-### Q8：`priority` 超出范围会怎样？
+### Q8：单包超过上限怎么办？
 
-钳制到最近的合法层。优先级是提示性参数，不该让请求失败。
+在入口直接拒绝：请求-应答回调 `InvalidArgument` 并返回空 `optional`，只发不收静默丢弃。上限按传输方式分别限定（TCP/WebSocket 65536 B、UDP/ICMP 1200 B、经典 CAN 8 B、CAN FD 64 B、串口 1024 B、USB 4096 B），更大的业务数据由调用方分片后分多次提交。详见第 23 章。
 
 ### Q9：为什么 `IoLoop` 不提供 `isOpen()`？
 
-`open()` / `send()` / `close()` 都返回 `Result`，连接状态已经能问出来。在线离线由心跳的 `online(id, bool)` 统一通知。再加一个查询接口就多一处可能不一致的地方。
+`open()` / `send()` / `close()` 都返回 `Result`，连接状态已经能问出来。在线离线由上层在线状态能力的 `online(id, bool)` 统一通知。再加一个查询接口就多一处可能不一致的地方。
 
 ### Q10：时间轮的时间跳跃超过一圈怎么办？
 
@@ -5022,7 +5335,7 @@ addDomainSpec(usbSpec);
 
 1. 请求终结时 `generation` 加一，使时间轮里的旧条目失效；
 2. 映射表按 `requestId` 批量清理，迟到应答查不到对应关系；
-3. `finish()` 是唯一的终结入口，业务回调只在 `finish()` 里发出。
+3. `finish()` 是唯一的成功与超时终结入口，业务回调只在 `finish()` 里发出。
 
 ### Q12：一个设备能否持有多个通道？
 
@@ -5030,7 +5343,11 @@ addDomainSpec(usbSpec);
 
 ### Q13：多种传输方式同时工作，怎么避免互相挤占？
 
-按传输类别隔离。同一类别的全部通道共享一套在途窗口、待发队列与速率配额，不同类别的配额相互独立；计量方式的差异由字节类与帧类两种域承担。详见第 27 章。
+按传输类别隔离。同一类别的全部通道共享一套在途窗口（窗口 10、单通道在途上限 5）与两个优先队列，不同类别的参数表相互独立；队列满时丢弃新包，探活走直发通道。详见第 27 章。
+
+### Q14：待发队列满了会怎样？
+
+新包立即丢弃：请求-应答回调 `Backpressure` 并返回空 `optional`，只发不收静默丢弃。队列容量按类别固定（网络/CAN 1024，串口/USB 512），业务收到拒绝后可以自行决定重试时机或降频。详见第 24 章。
 
 ---
 
@@ -5046,7 +5363,7 @@ addDomainSpec(usbSpec);
 | `io/iofilter.h` | Io/include/Io | 字节变换钩子 |
 | `io/ioobserver.h` | Io/include/Io | 事件观察钩子 |
 | `io/iotask.h` | Io/include/Io | 周期任务钩子 |
-| `io/ioflowcontrol.h` | Io/include/Io | 接收背压钩子 |
+| `io/ioflowcontrol.h` | Io/include/Io | 接收过载通知钩子 |
 | `io/sequencecodec.h` | Io/include/Io | 序号编解码钩子 |
 | `io/dataframer.h` | Io/include/Io | 字节流分帧钩子 |
 | `io/iocapability.h` | Io/include/Io | 能力基类 |
@@ -5055,14 +5372,14 @@ addDomainSpec(usbSpec);
 | `io/iopluginset.h` | Io/include/Io | 插件加载器 |
 | `io/ioloop.cpp` | Io/src/Io | 主循环实现 |
 | `io/requestengine.h/.cpp` | Io/src/Io | 请求引擎 |
-| `io/pendingqueue.h/.cpp` | Io/src/Io | 待发队列与调度 |
+| `io/categoryqueues.h/.cpp` | Io/src/Io | 类别的两个优先队列 |
+| `io/categorytable.h/.cpp` | Io/src/Io | 类别参数表（在途窗口与待发队列） |
 | `io/timingwheel.h/.cpp` | Io/src/Io | 时间轮 |
-| `io/tokenbucket.h/.cpp` | Io/src/Io | 令牌桶 |
-| `io/receivequeue.h/.cpp` | Io/src/Io | 接收队列 |
+| `io/receivebuffer.h/.cpp` | Io/src/Io | 每通道接收缓冲 |
 | `iobase/basetransport.h/.cpp` | IoBase | 插件公共基类 |
 | `iobase/basetransportset.h/.cpp` | IoBase | 传输集合基类 |
-| `iocapacities/heartbeat.h/.cpp` | IoCapacities | 心跳能力 |
-| `iocapacities/heartbeatobserver.h/.cpp` | IoCapacities | 心跳存活观察者 |
+| `iocapacities/heartbeat.h/.cpp` | IoCapacities | 在线状态能力（上层实现） |
+| `iocapacities/heartbeatobserver.h/.cpp` | IoCapacities | 存活证据观察者 |
 | `iocapacities/ratestatistic.h/.cpp` | IoCapacities | 速率统计能力 |
 | `iofilters/compressfilter.h/.cpp` | IoFilters | 压缩过滤器 |
 | `iofilters/tlsfilter.h/.cpp` | IoFilters | TLS 过滤器 |
@@ -5083,10 +5400,10 @@ addDomainSpec(usbSpec);
 第 1-6 章    理解设计：三类麻烦、三层结构、三个编号、两个时钟、两类扩展、线程模型
 第 7-11 章   搭骨架：工程结构、公共类型、钩子接口、传输接口、主接口
 第 12-16 章  让数据流动：公共基类、核心线程、注册、加载插件、WebSocket 收发
-第 17-21 章  完整功能：请求引擎、解包、心跳、限流统计、过滤器
-第 22-25 章  吃透难点：时间轮、令牌桶、调度、接收背压
+第 17-21 章  完整功能：请求引擎、解包、在线状态、限流统计、过滤器
+第 22-25 章  吃透难点：时间轮、类别参数表、待发队列、接收缓冲
 第 26 章     一个设备多个通道：归属映射、推送带 Id、通道开闭
-第 27 章     传输类别：分组依据、继承结构、类别内公平与滞回
+第 27 章     传输类别：分组依据、类别参数表、单包上限、类别内公平与探活隔离
 ```
 
 写代码时拿不准某个设计，回到对应的章节，那里有比喻、有图、有完整的算法描述。
