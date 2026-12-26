@@ -34,7 +34,7 @@
 
 ### 1.3 符号约定
 
-沿用架构设计文档的符号表：`N` 在途窗口、`T` 单次超时、`K` 重试次数、`W` 时间轮槽数、`Δ` 每拍间隔、`P_c` 类别待发队列容量、`L` 单包上限、`B` 每通道接收缓冲容量、`D` 预算类别阈值、`ρ` 保底比例、`R` 短预算类保底名额、`N_max` 同时在途总量上限、`S` 直发频率上限、`p` 业务优先级。
+沿用架构设计文档的符号表：`N` 在途窗口、`T` 单次超时、`K` 重试次数、`W` 时间轮槽数、`Δ` 每拍间隔、`P_c` 类别待发队列容量、`L` 单包上限、`B` 每通道接收缓冲容量、`ρ` 低优先级层保底比例、`R` 低优先级层保底名额、`R_h` 高优先级层保底名额、`N_max` 同时在途总量上限、`S` 直发频率上限、`p` 层内业务优先级。
 
 ---
 
@@ -177,10 +177,8 @@ namespace Io
     static constexpr auto DEFAULT_SERIAL_RX_BUFFER_BYTES{16 * 1024};
     static constexpr auto DEFAULT_USB_RX_BUFFER_BYTES{16 * 1024};
 
-    // 预算类别：总预算不超过该值的请求归入短预算类
-    static constexpr auto DEFAULT_LONG_REQUEST_BUDGET{Duration{2000}};
-    // 保底比例：短预算类的保底名额与待发队列容量占比
-    static constexpr auto DEFAULT_SHORT_REQUEST_RATIO{0.4};
+    // 保底比例：低优先级层的保底名额与待发队列容量占比
+    static constexpr auto DEFAULT_LOW_TIER_RESERVE_RATIO{0.4};
     // 直发频率上限（次/秒/通道），0 表示不限制
     static constexpr auto DEFAULT_DIRECT_SEND_MAX_PER_SECOND{2};
 } // namespace Io
@@ -191,10 +189,10 @@ namespace Io
 ```cpp
 namespace Io
 {
-    enum class BudgetClass : uint8_t
+    enum class PriorityTier : uint8_t
     {
-        Short,   // 短预算类：总预算不超过配置阈值
-        Long     // 长预算类：总预算超过配置阈值
+        High = 0,   // 高优先级层：由调用方指定
+        Low = 1     // 低优先级层：默认层
     };
 
     enum class Status : uint32_t
@@ -230,7 +228,8 @@ namespace Io
     {
         Duration timeout{DEFAULT_TIMEOUT};
         int maxRetries{DEFAULT_MAX_RETRIES};
-        int priority{DEFAULT_PRIORITY};   // 业务优先级，越小越优先
+        int priority{DEFAULT_PRIORITY};              // 层内业务优先级，越小越优先
+        PriorityTier tier{PriorityTier::Low};        // 优先级层，由调用方指定
     };
 
     struct IoConfig
@@ -257,9 +256,8 @@ namespace Io
         std::size_t serialRxBufferBytes{DEFAULT_SERIAL_RX_BUFFER_BYTES};
         std::size_t usbRxBufferBytes{DEFAULT_USB_RX_BUFFER_BYTES};
 
-        // 预算类别阈值与保底比例
-        Duration longRequestBudget{DEFAULT_LONG_REQUEST_BUDGET};
-        double shortRequestRatio{DEFAULT_SHORT_REQUEST_RATIO};
+        // 低优先级层保底比例
+        double lowTierReserveRatio{DEFAULT_LOW_TIER_RESERVE_RATIO};
 
         // 直发频率上限（次/秒/通道），0 表示不限制
         int directSendMaxPerSecond{DEFAULT_DIRECT_SEND_MAX_PER_SECOND};
@@ -620,7 +618,7 @@ struct RequestContext
     RequestOptions options{};
     CompletionHandler handler{};
 
-    BudgetClass budgetClass{BudgetClass::Short};
+    PriorityTier tier{PriorityTier::Low};
     bool awaitsReply{true};   // 是否等待应答；只发不收为 false
     RequestState state{RequestState::Pending};
 };
@@ -628,12 +626,16 @@ struct RequestContext
 
 `awaitsReply` 区分两种进入队列的请求：请求-应答为 `true`，参与总预算判定、占用在途名额、登记序号与超时条目；只发不收为 `false`，不判超时、不占名额、不登记序号。
 
-`BudgetClass` 枚举：
+`PriorityTier` 枚举：
 
 | 值 | 含义 |
 | --- | --- |
-| `Short` | 短预算类，总预算不超过配置阈值 |
-| `Long` | 长预算类，总预算超过配置阈值 |
+| `High` | 高优先级层，由调用方在提交时指定 |
+| `Low` | 低优先级层，默认层 |
+
+默认层为 `PriorityTier::Low`。业务需要在某次提交上提高优先级时，把 `RequestOptions::tier` 设为 `PriorityTier::High` 即可，例如固件升级、批量传输这类希望尽快跑满带宽的请求。
+
+优先级层由调用方指定，默认低优先级层。核心不依据超时长短代为判定：优先级高低是业务判断，固件升级、批量传输这类请求由业务层显式标为高优先级层即可。将来若需要中间优先级层，在此处增加取值、为该层配置一档保底名额，并在派发顺序中插入一层即可，核心的调度规则不变。
 
 `RequestState` 枚举：
 
@@ -658,14 +660,14 @@ struct RequestContext
 
 ### 5.3 待发队列结构
 
-每个传输类别维护两个优先队列，分别存放短预算类与长预算类请求。队列容量按保底比例拆分该类别的待发容量。
+每个传输类别维护两个优先队列，分别存放低优先级层与高优先级层的请求。队列容量按保底比例拆分该类别的待发容量。
 
 ```mermaid
 flowchart LR
-    Q1["网络类：短预算 410 包<br/>长预算 614 包"] --> D["按类别轮流派发<br/>先长预算队列"]
-    Q2["CAN 类：短预算 410 包<br/>长预算 614 包"] --> D
-    Q3["串口类：短预算 205 包<br/>长预算 307 包"] --> D
-    Q4["USB 类：短预算 205 包<br/>长预算 307 包"] --> D
+    Q1["网络类：低优先级 410 包<br/>高优先级 614 包"] --> D["按类别轮流派发<br/>先高优先级队列"]
+    Q2["CAN 类：低优先级 410 包<br/>高优先级 614 包"] --> D
+    Q3["串口类：低优先级 205 包<br/>高优先级 307 包"] --> D
+    Q4["USB 类：低优先级 205 包<br/>高优先级 307 包"] --> D
 ```
 
 队列用小顶堆实现，排序键为业务优先级与总预算截止时刻的组合：业务优先级数值越小越靠前，优先级相同时先截止的靠前。
@@ -686,23 +688,23 @@ struct PendingComparator
 class CategoryQueues
 {
 public:
-    explicit CategoryQueues(std::size_t maxPending, double shortRatio);
+    explicit CategoryQueues(std::size_t maxPending, double lowTierRatio);
 
     bool push(const RequestContext &ctx);
-    bool peek(BudgetClass budgetClass, RequestContext &ctx) const;
-    bool pop(BudgetClass budgetClass, RequestContext &ctx);
-    std::size_t pending(BudgetClass budgetClass) const;
+    bool peek(PriorityTier tier, RequestContext &ctx) const;
+    bool pop(PriorityTier tier, RequestContext &ctx);
+    std::size_t pending(PriorityTier tier) const;
 
 private:
     std::size_t m_maxPending{0};
-    std::size_t m_shortCapacity{0};
-    std::size_t m_longCapacity{0};
+    std::size_t m_lowCapacity{0};
+    std::size_t m_highCapacity{0};
     std::priority_queue<RequestContext,
                         std::vector<RequestContext>,
-                        PendingComparator> m_shortQueue;
+                        PendingComparator> m_lowQueue;
     std::priority_queue<RequestContext,
                         std::vector<RequestContext>,
-                        PendingComparator> m_longQueue;
+                        PendingComparator> m_highQueue;
 };
 ```
 
@@ -764,12 +766,12 @@ struct CategoryQuota
     std::size_t singleChannelInflightLimit{0};   // 单通道在途上限
     std::size_t maxPending{0};                    // 待发队列容量（包，短长两个队列之和）
     std::size_t maxRxBufferBytes{0};              // 每通道接收缓冲容量（字节）
-    std::size_t shortReserve{0};                  // 短预算类保底名额
-    std::size_t longReserve{0};                   // 长预算类保底名额
+    std::size_t lowTierReserve{0};                // 低优先级层保底名额
+    std::size_t highTierReserve{0};               // 高优先级层保底名额
     std::size_t maxInflightTotal{0};              // 同时在途总量上限
     CategoryQueues pending;                       // 短长两个优先队列
-    std::size_t shortInflight{0};                 // 短预算类在途数
-    std::size_t longInflight{0};                  // 长预算类在途数
+    std::size_t lowTierInflight{0};               // 低优先级层在途数
+    std::size_t highTierInflight{0};              // 高优先级层在途数
 };
 
 class CategoryTable
@@ -781,12 +783,12 @@ public:
     void registerCategory(const Iid &categoryId, std::size_t maxPending,
                           std::size_t maxRxBufferBytes);
 
-    std::size_t availableShort(const Iid &categoryId) const;
-    std::size_t availableLong(const Iid &categoryId) const;
+    std::size_t availableLow(const Iid &categoryId) const;
+    std::size_t availableHigh(const Iid &categoryId) const;
     std::size_t inflightTotal(const Iid &categoryId) const;
     bool canSend(const Iid &categoryId, Id channelId) const;
-    void onSent(const Iid &categoryId, Id channelId, BudgetClass budgetClass);
-    void onCompleted(const Iid &categoryId, Id channelId, BudgetClass budgetClass);
+    void onSent(const Iid &categoryId, Id channelId, PriorityTier tier);
+    void onCompleted(const Iid &categoryId, Id channelId, PriorityTier tier);
 
 private:
     std::map<Iid, CategoryQuota> m_quotas;
@@ -865,31 +867,31 @@ private:
 
 上表数值均为工程折中值，集中定义在 `io_def.h` 中，可按现场实测调整。同一类别标识由多个插件声明时复用先创建的队列与参数条目，实现同类通道共享配额。
 
-类别内再按预算类别划分名额，保底名额与总量上限由配置推导：
+类别内再按优先级层划分名额，保底名额与总量上限由配置推导：
 
 ```
-shortReserve    = round(windowSize × shortRequestRatio)      // 默认 4
-longReserve     = windowSize - shortReserve                  // 默认 6
-maxInflightTotal = windowSize + shortReserve                 // 默认 14
+lowTierReserve  = round(windowSize × lowTierReserveRatio)     // 默认 4
+highTierReserve = windowSize - lowTierReserve                // 默认 6
+maxInflightTotal = windowSize + lowTierReserve               // 默认 14
 ```
 
 派发时按下列规则计算本类别当前可发名额：
 
 ```
-shortInUse = 短预算类在途数
-longInUse  = 长预算类在途数
-shortQueued = 短预算类排队数
-longQueued  = 长预算类排队数
+lowInUse   = 低优先级层在途数
+highInUse  = 高优先级层在途数
+lowQueued  = 低优先级层排队数
+highQueued = 高优先级层排队数
 
-shortAvailable = max(0, shortReserve - shortInUse)
-                + max(0, (windowSize - shortReserve) - longInUse - longQueued)
-longAvailable  = max(0, longReserve - longInUse)
-                + max(0, shortReserve - shortInUse - shortQueued)
+lowAvailable  = max(0, lowTierReserve - lowInUse)
+              + max(0, (windowSize - lowTierReserve) - highInUse - highQueued)
+highAvailable = max(0, highTierReserve - highInUse)
+              + max(0, lowTierReserve - lowInUse - lowQueued)
 ```
 
-第一项取 `max(0, ...)` 是必要的：本类别借用了对方的名额时，在途数可能已经超过自身保底，此时自身保底可用为 0，不能出现负数。
+第一项取 `max(0, ...)` 是必要的：本层借用了对方的名额时，在途数可能已经超过自身保底，此时自身保底可用为 0，不能出现负数。
 
-对方没有排队需求时，本类别可借用对方的空闲名额，因而可以占满整个窗口；对方有排队需求时，本类别退回自己的保底池。同时在途总量不超过 `maxInflightTotal`，超出时两类都停止发送。
+对方没有排队需求时，本层可借用对方的空闲名额，因而可以占满整个窗口；对方有排队需求时，本层退回自己的保底池。同时在途总量不超过 `maxInflightTotal`，超出时两层都停止发送。保底名额是"至少可用的名额数"，不是从窗口里预先划出的固定位置。
 
 ### 5.9 直发通道
 
@@ -1131,10 +1133,10 @@ namespace Io
 flowchart TD
     A["request() 入口<br/>记 requestDeadline<br/>生成 requestId"] --> B{"单包超限或<br/>该类别该预算队列已满?"}
     B -- 是 --> B1["handler 回调 Backpressure<br/>/返回空 optional"]
-    B -- 否 --> C["按总预算定预算类别<br/>入队所属类别的对应优先队列<br/>写时间轮（Total）"]
+    B -- 否 --> C["取业务指定的优先级层<br/>入队所属类别的对应优先队列<br/>写时间轮（Total）"]
     C --> D{"该类别当前可发名额<br/>是否足够?"}
     D -- 否 --> C
-    D -- 是 --> E["出队（先长预算队列）<br/>检查 now ≥ requestDeadline ?"]
+    D -- 是 --> E["出队（先高优先级队列）<br/>检查 now ≥ requestDeadline ?"]
     E -- 是 --> E1["判 Timeout<br/>回调，不发送"]
     E -- 否 --> F["分配 wire_seq<br/>记入 orders<br/>encode 填序号"]
     F --> G["Filter::onSend"]

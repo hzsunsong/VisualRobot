@@ -230,12 +230,12 @@ struct CategoryQuota
     std::size_t singleChannelInflightLimit{0};  // 单通道在途上限
     std::size_t maxPending{0};            // 待发队列容量（包，短长两个队列之和）
     std::size_t maxRxBufferBytes{0};      // 每通道接收缓冲容量（字节）
-    std::size_t shortReserve{0};          // 短预算类保底名额
-    std::size_t longReserve{0};           // 长预算类保底名额
+    std::size_t lowTierReserve{0};        // 低优先级层保底名额
+    std::size_t highTierReserve{0};       // 高优先级层保底名额
     std::size_t maxInflightTotal{0};      // 同时在途总量上限
     CategoryQueues pending;               // 短长两个优先队列，见 5.1 节
-    std::size_t shortInflight{0};         // 短预算类在途数
-    std::size_t longInflight{0};          // 长预算类在途数
+    std::size_t lowTierInflight{0};       // 低优先级层在途数
+    std::size_t highTierInflight{0};      // 高优先级层在途数
 };
 
 class CategoryTable
@@ -248,16 +248,16 @@ public:
                           std::size_t maxRxBufferBytes);
 
     // 名额计算：见 6.4 节
-    std::size_t availableShort(const Iid &categoryId) const;
-    std::size_t availableLong(const Iid &categoryId) const;
+    std::size_t availableLow(const Iid &categoryId) const;
+    std::size_t availableHigh(const Iid &categoryId) const;
     std::size_t inflightTotal(const Iid &categoryId) const;
 
     // 单通道上限判断
     bool canSend(const Iid &categoryId, Id channelId) const;
 
     // 在途计数：发出时加一，请求终结时减一
-    void onSent(const Iid &categoryId, Id channelId, BudgetClass budgetClass);
-    void onCompleted(const Iid &categoryId, Id channelId, BudgetClass budgetClass);
+    void onSent(const Iid &categoryId, Id channelId, PriorityTier tier);
+    void onCompleted(const Iid &categoryId, Id channelId, PriorityTier tier);
 
 private:
     std::map<Iid, CategoryQuota> m_quotas;
@@ -282,14 +282,14 @@ private:
 ### 4.3 保底名额与总量上限的推导
 
 ```
-shortReserve     = round(windowSize × shortRequestRatio)   // 默认 round(10 × 0.4) = 4
-longReserve      = windowSize - shortReserve                // 默认 6
-maxInflightTotal = windowSize + shortReserve               // 默认 14
+lowTierReserve   = round(windowSize × lowTierReserveRatio)  // 默认 round(10 × 0.4) = 4
+highTierReserve  = windowSize - lowTierReserve              // 默认 6
+maxInflightTotal = windowSize + lowTierReserve             // 默认 14
 ```
 
-`shortRequestRatio` 是保底比例，默认 0.4，取值可配置。短预算类的保底小一些，因为短请求数量少、单个占用时间短；长预算类需要更多名额才能跑满带宽。
+`lowTierReserveRatio` 是低优先级层的保底比例，默认 0.4，取值可配置。低优先级层的保底小一些，因为这类请求数量少、单个占用时间短；高优先级层需要更多名额才能跑满带宽，因此其保底取 `N - R = 6`。
 
-`maxInflightTotal` 比窗口大一个保底量，是为"长任务先占满窗口、短请求随后到达"准备的：短请求用保底名额发出时，链路上最多多出 `shortReserve` 个包，上界有界。
+`maxInflightTotal` 比窗口大一个保底量，是为"高优先级层先占满窗口、低优先级请求随后到达"准备的：低优先级请求用保底名额发出时，链路上最多多出 `lowTierReserve` 个包，上界有界。
 
 ---
 
@@ -297,7 +297,7 @@ maxInflightTotal = windowSize + shortReserve               // 默认 14
 
 ### 5.1 数据结构
 
-每个传输类别维护两个优先队列，分别存放短预算类与长预算类请求：
+每个传输类别维护两个优先队列，分别存放低优先级层与高优先级层的请求：
 
 ```cpp
 struct PendingComparator
@@ -315,31 +315,32 @@ struct PendingComparator
 class CategoryQueues
 {
 public:
-    explicit CategoryQueues(std::size_t maxPending, double shortRatio);
+    explicit CategoryQueues(std::size_t maxPending, double lowTierRatio);
 
     bool push(const RequestContext &ctx);
-    bool peek(BudgetClass budgetClass, RequestContext &ctx) const;
-    bool pop(BudgetClass budgetClass, RequestContext &ctx);
-    std::size_t pending(BudgetClass budgetClass) const;
-    std::size_t capacity(BudgetClass budgetClass) const;
+    bool peek(PriorityTier tier, RequestContext &ctx) const;
+    bool pop(PriorityTier tier, RequestContext &ctx);
+    std::size_t pending(PriorityTier tier) const;
+    std::size_t capacity(PriorityTier tier) const;
 
 private:
     std::size_t m_maxPending{0};
-    std::size_t m_shortCapacity{0};
-    std::size_t m_longCapacity{0};
+    std::size_t m_lowCapacity{0};
+    std::size_t m_highCapacity{0};
     std::priority_queue<RequestContext,
                         std::vector<RequestContext>,
-                        PendingComparator> m_shortQueue;
+                        PendingComparator> m_lowQueue;
     std::priority_queue<RequestContext,
                         std::vector<RequestContext>,
-                        PendingComparator> m_longQueue;
+                        PendingComparator> m_highQueue;
 };
 ```
 
 核心按传输类别各持有一个 `CategoryQueues`，`m_pending` 以类别标识为键。两个队列的容量按保底比例拆分：
 
 ```
-shortCapacity = round(maxPending × shortRequestRatio)
+lowCapacity  = round(maxPending × lowTierReserveRatio)
+highCapacity = maxPending - lowCapacity
 longCapacity  = maxPending - shortCapacity
 ```
 
@@ -356,17 +357,17 @@ longCapacity  = maxPending - shortCapacity
 
 ### 5.3 push
 
-**职责**：按预算类别入队；该类队列已满则拒绝。
+**职责**：按优先级层入队；该层队列已满则拒绝。
 
 **算法**：
 
 ```
-若 ctx.budgetClass == Short:
-    若 m_shortQueue.size() >= shortCapacity: return false
-    m_shortQueue.push(ctx)
+若 ctx.tier == PriorityTier::Low:
+    若 m_lowQueue.size() >= m_lowCapacity: return false
+    m_lowQueue.push(ctx)
 否则:
-    若 m_longQueue.size() >= longCapacity: return false
-    m_longQueue.push(ctx)
+    若 m_highQueue.size() >= m_highCapacity: return false
+    m_highQueue.push(ctx)
 return true
 ```
 
@@ -374,20 +375,20 @@ return true
 
 ### 5.4 pop
 
-**职责**：从指定预算类别的队列取出堆顶请求。
+**职责**：从指定优先级层的队列取出堆顶请求。
 
 **算法**：
 
 ```
-若 budgetClass == Short:
-    若 m_shortQueue.empty(): return false
-    ctx = m_shortQueue.top()
-    m_shortQueue.pop()
+若 tier == PriorityTier::Low:
+    若 m_lowQueue.empty(): return false
+    ctx = m_lowQueue.top()
+    m_lowQueue.pop()
     return true
 否则:
-    若 m_longQueue.empty(): return false
-    ctx = m_longQueue.top()
-    m_longQueue.pop()
+    若 m_highQueue.empty(): return false
+    ctx = m_highQueue.top()
+    m_highQueue.pop()
     return true
 ```
 
@@ -395,7 +396,7 @@ return true
 
 ### 5.5 入队准入
 
-**职责**：校验单包长度、判定预算类别并尝试入队。
+**职责**：校验单包长度、取业务指定的优先级层并尝试入队。
 
 **算法**：
 
@@ -405,11 +406,7 @@ limit = set->maxPacketBytes(ctx.id)
 若 ctx.data.size() > limit:
     return 拒绝（Backpressure）
 
-budget = ctx.options.timeout × (ctx.options.maxRetries + 1)
-若 budget <= m_config.longRequestBudget:
-    ctx.budgetClass = Short
-否则:
-    ctx.budgetClass = Long
+ctx.tier = ctx.options.tier          // 由业务层指定，默认低优先级层
 
 queues = m_pending[set->categoryOf(ctx.id)]
 若 !queues.push(ctx):
@@ -417,7 +414,7 @@ queues = m_pending[set->categoryOf(ctx.id)]
 return 接受
 ```
 
-**设计要点**：准入条件只有三条——单包不超限、预算类别可判定、该类别队列未满。不做排队时间估算，也不维护过载态与恢复水位；派发时若请求已超总预算，直接终结，见 6.4 节。
+**设计要点**：准入条件只有三条——单包不超限、优先级层由业务给出、该层队列未满。核心不依据超时长短代为判定优先级：优先级高低是业务判断，固件升级、批量传输这类请求由业务层显式标为高优先级层。不做排队时间估算，也不维护过载态与恢复水位；派发时若请求已超总预算，直接终结，见 6.4 节。
 
 ---
 ## 6. 请求引擎详细设计
@@ -485,46 +482,46 @@ return ctx.requestId
 for each [categoryId, queues] in m_pending:
     quota = m_categories.quota(categoryId)
 
-    // 名额计算：统计本类别两个预算类别的在途数与排队数
-    shortInUse   = 本类别在途中短预算类的数量
-    longInUse    = 本类别在途中长预算类的数量
-    shortQueued  = queues.pending(Short)
-    longQueued   = queues.pending(Long)
+    // 名额计算：统计本类别两个优先级层的在途数与排队数
+    lowInUse   = 本类别在途中低优先级层的数量
+    highInUse  = 本类别在途中高优先级层的数量
+    lowQueued  = queues.pending(Low)
+    highQueued = queues.pending(High)
 
-    shortAvailable = max(0, quota.shortReserve - shortInUse)
-                    + max(0, (windowSize - quota.shortReserve) - longInUse - longQueued)
-    longAvailable  = max(0, quota.longReserve - longInUse)
-                    + max(0, quota.shortReserve - shortInUse - shortQueued)
+    lowAvailable  = max(0, quota.lowTierReserve - lowInUse)
+                  + max(0, (windowSize - quota.lowTierReserve) - highInUse - highQueued)
+    highAvailable = max(0, quota.highTierReserve - highInUse)
+                  + max(0, quota.lowTierReserve - lowInUse - lowQueued)
 
     // 总量约束
     若 shortInUse + longInUse >= quota.maxInflightTotal:
         shortAvailable = 0
         longAvailable = 0
 
-    // 派发顺序：先长预算队列，后短预算队列
-    for budgetClass in [Long, Short]:
-        available = (budgetClass == Long) ? longAvailable : shortAvailable
+    // 派发顺序：先高优先级队列，后低优先级队列
+    for tier in [High, Low]:
+        available = (tier == High) ? highAvailable : lowAvailable
         while available > 0:
-            ctx = queues.peek(budgetClass)          // 只看不取
+            ctx = queues.peek(tier)                 // 只看不取
             若未取到: break
             若 ctx.state == Canceled:                // 作废请求，出队丢弃
-                queues.pop(budgetClass, ctx)
+                queues.pop(tier, ctx)
                 continue
             若 ctx.awaitsReply 且 ctx.requestDeadline <= now:   // 已超总预算
-                queues.pop(budgetClass, ctx)
+                queues.pop(tier, ctx)
                 终结(ctx, Status::Timeout)
                 continue
             若 该 ctx 所属通道的在途数 >= m_config.singleChannelInflightLimit:
                 break                               // 本拍不再为该通道取数
-            queues.pop(budgetClass, ctx)
+            queues.pop(tier, ctx)
             发送单个请求(ctx)                        // 见下方算法
-            若 budgetClass == Long:
-                longAvailable -= 1
-                longInUse += 1
+            若 tier == High:
+                highAvailable -= 1
+                highInUse += 1
             否则:
-                shortAvailable -= 1
-                shortInUse += 1
-            若 shortInUse + longInUse >= quota.maxInflightTotal:
+                lowAvailable -= 1
+                lowInUse += 1
+            若 lowInUse + highInUse >= quota.maxInflightTotal:
                 break
 ```
 
@@ -611,7 +608,7 @@ wasInflight = (ctx.state == Inflight)
 ctx.state = 终态
 ctx.generation += 1                   // 使轮中所有旧条目失效
 若 wasInflight:
-    归还所属类别的在途名额（按预算类别分别计数）
+    归还所属类别的在途名额（按优先级层分别计数）
 从 m_inflight 移除
 从 m_contexts 移除
 删除 m_orders 中所有 value == ctx.requestId 的项
@@ -679,7 +676,7 @@ set = 在 m_transportSets 中查找拥有 id 的传输集合
 若 data.size() > set->maxPacketBytes(id):
     通知观察者 onBackpressure
     return
-ctx.budgetClass = 按总预算判定（与请求-应答同一规则）
+ctx.tier = ctx.options.tier            // 与请求-应答同一规则：由业务层指定
 ctx.awaitsReply = false           // 不等应答，不判超时，不占名额
 ctx.requestId = 生成唯一编号        // 便于取出原始数据时按编号索引
 queues = m_pending[set->categoryOf(id)]
@@ -688,7 +685,7 @@ queues = m_pending[set->categoryOf(id)]
     return
 ```
 
-只发不收的数据进入所属类别对应预算类别的待发队列，由派发流程统一取出并发送；`awaitsReply` 为 `false`，因此不记 `orders`，不占在途名额，不进 `inflight`，不进时间轮，派发时也不判总预算。队列满时静默丢弃。
+只发不收的数据进入所属类别对应优先级层的待发队列，由派发流程统一取出并发送；`awaitsReply` 为 `false`，因此不记 `orders`，不占在途名额，不进 `inflight`，不进时间轮，派发时也不判总预算。队列满时静默丢弃。
 
 **为什么只发不收也要排队**：排队意味着它与业务数据共享同一个有界的入口，业务拥塞时不会被这类数据无限堆积。真正需要"立即发出"的场景用直发通道，见 6.11 节。
 
@@ -1275,21 +1272,26 @@ batchSize = max(1, ceil(活跃目标数 / slots))
 
 代入默认周期 1000 ms、`Δ = 1 ms`、活跃目标数 10000：`slots = 1000`，`batchSize = 10`，即每拍发送 10 个探针，合计 10000 个/秒。槽分组在目标列表变化时预建，每拍只处理当前槽。
 
-### 12.5 预算类别阈值
+### 12.5 优先级层由业务指定
 
-阈值 `DEFAULT_LONG_REQUEST_BUDGET = 2000 ms` 决定请求归入哪一类。取值依据是两类请求的时长差异：控制命令的总预算通常在 200 毫秒量级，固件升级、大文件传输的总预算可达数秒到数十秒，两者相差一个数量级以上。
+优先级层不是由核心推导出来的，而是调用方在提交时指定的，默认低优先级层。
 
-阈值取 2 秒的意义在于把"常规业务请求"与"长时间传输"分开：前者短预算，后者长预算。阈值可配置，部署在超低时延场景时可下调，在批量传输为主的场景可上调。
+理由：优先级高低是业务判断。固件升级、批量传输希望尽快跑满带宽，普通控制命令不希望被它们拖住——这两件事与请求超时多长没有必然关系。若核心按总预算长短替业务决定优先级，业务想调整顺序就得改核心代码，业务的意图也被埋进了底层。
+
+因此核心只做三件事：把请求放进业务指定的那一层队列、按层分配名额、按层排队派发。
 
 ### 12.6 保底比例
 
-保底比例 `DEFAULT_SHORT_REQUEST_RATIO = 0.4` 决定短预算类的保底名额 `R = round(N × ρ)`，默认 4 个。取值依据：
+保底比例 `DEFAULT_LOW_TIER_RESERVE_RATIO = 0.4` 决定低优先级层的保底名额 `R = round(N × ρ)`，默认 4 个。取值依据：
 
-- 短预算请求数量少，单个占用时间短，4 个名额已足够覆盖同一对象的并发控制命令；
-- 长预算请求需要更多名额才能跑满带宽，因此长类保底取 `N - R = 6`；
-- 比例 0.4 使两类都不至于完全饿死；取值范围 0.3 ~ 0.5 都可用，可按现场实测调整。
+- 低优先级请求数量少、单个占用时间短，4 个名额已足够覆盖同一对象的并发控制命令；
+- 高优先级请求需要更多名额才能跑满带宽，因此高优先级层保底取 `N - R = 6`；
+- 两个方向的保底互相防止饿死：低优先级层靠保底不被高优先级层挤掉，高优先级层靠保底不被低优先级层占满窗口；
+- 比例 0.4 使两层都不至于完全饿死；取值范围 0.3 ~ 0.5 都可用，可按现场实测调整。
 
-同时在途总量上限 `N + R = 14`：固件升级占满 10 个名额后，控制命令仍能用短类保底名额立即发出，代价是链路上最多多 4 个包。
+同时在途总量上限 `N + R = 14`：高优先级层占满 10 个名额后，低优先级的控制命令仍能用保底名额立即发出，代价是链路上最多多 4 个包。
+
+保底名额是"至少可用的名额数"，不是从窗口里预先划出的固定位置：窗口由两层共享，谁有排队需求谁先使用；对方没有排队需求时，空闲名额可以被本层借用。
 
 ### 12.7 直发频率上限
 
@@ -1319,8 +1321,7 @@ batchSize = max(1, ceil(活跃目标数 / slots))
 | `priority` | 负数 | 钳制为 0 |
 | 类别标识 | 为空 | 拒绝该类别声明 |
 | 通道编号 | 0 | 返回 `InvalidArgument` |
-| `shortRequestRatio` | 不在 0~1 之间 | 钳制到该区间 |
-| `longRequestBudget` | 负数 | 钳制为 0 |
+| `lowTierReserveRatio` | 不在 0~1 之间 | 钳制到该区间 |
 | 探活周期 | ≤ `Δ` | 钳制为 `Δ` |
 
 ### 13.2 运行时异常
@@ -1378,7 +1379,7 @@ batchSize = max(1, ceil(活跃目标数 / slots))
 | --- | --- |
 | 同一优先级连续入队 | 先截止的先出队 |
 | 业务优先级不同 | 优先级数值小的先出队 |
-| 短长两个队列都有请求 | 长预算队列先派发 |
+| 高低两个队列都有请求 | 高优先级队列先派发 |
 | 队列未满 | 入队成功，不阻塞调用方 |
 | 队列已满 | 请求回调 `Backpressure`，只发不收静默丢弃 |
 | 单包超过上限 | 回调 `Backpressure`，不入队 |
@@ -1397,16 +1398,16 @@ batchSize = max(1, ceil(活跃目标数 / slots))
 | 取消后 | 不再有回调 |
 | 出队前已超时 | 不发送，直接回调超时 |
 
-### 14.5 预算类别与名额
+### 14.5 优先级层与名额
 
 | 用例 | 期望 |
 | --- | --- |
-| 总预算 200 ms 的请求 | 归入短预算类 |
-| 总预算 12 s 的请求 | 归入长预算类 |
-| 长类占满 10 个名额后到来短类请求 | 短类用 4 个保底名额立即发出，总在途不超过 14 |
-| 短类有排队需求时长类派发 | 长类退到自己的保底池，最多 6 个在途 |
-| 对方无需求时 | 本类别可占满整个窗口（10 个名额） |
-| 同时在途达到 14 | 两类都停止发送 |
+| 未指定层级 | 归入低优先级层 |
+| 指定 `PriorityTier::High` | 归入高优先级层，与超时长短无关 |
+| 高优先级层占满 10 个名额后到来低优先级请求 | 低优先级层用 4 个保底名额立即发出，总在途不超过 14 |
+| 低优先级层有排队需求时高优先级层派发 | 高优先级层退到自己的保底池，最多 6 个在途 |
+| 对方无排队需求时 | 本层可占满整个窗口（10 个名额） |
+| 同时在途达到 14 | 两层都停止发送 |
 | 单通道灌满 | 受单通道在途上限约束，其余名额留给同类别其它通道 |
 
 ### 14.6 直发
@@ -1501,11 +1502,11 @@ for each [categoryId, queue] in m_pending:
 
 探活报文由上层经直发通道发出，不进入业务类别的待发队列，也不占用在途名额；探活应答走通道接收缓冲，与业务数据同通道混合。因此业务队列满时只丢弃业务数据，探活仍按自己的节奏发出，满足探活与业务流量隔离的要求。
 
-### 15.4 类别内的预算类别
+### 15.4 类别内的优先级层
 
-同一类别内部再按请求总预算分为短预算与长预算两类，各自有待发队列与保底名额。派发时先长预算队列、后短预算队列，队列内部按业务优先级与总预算截止时刻排序。名额计算见 4.3 节与 6.4 节。
+同一类别内部再按调用方指定的优先级层分为高优先级层与低优先级层，各自有待发队列与保底名额。派发时先高优先级队列、后低优先级队列，队列内部按业务优先级与总预算截止时刻排序。名额计算见 4.3 节与 6.4 节。
 
-这样安排的效果是：长时间占用名额的大包传输不会挡住短命令，短命令也不必等大包传输全部结束；两类都不至于被对方完全饿死。
+这样安排的效果是：被标为高优先级的大批量传输不会挡住普通控制命令，控制命令也不必等大批量传输全部结束；两层都不至于被对方完全饿死。核心不参与优先级判断，层级完全由业务给出。
 
 ### 15.5 与物理出口的关系
 
